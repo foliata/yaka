@@ -82,9 +82,9 @@ if (CHECK_ONLY || !needsPublish) {
 }
 
 // 1) 构建 + 检查（任一失败就不发）
-for (const step of ['build-version-data.js', 'build-single.js', 'build-update-manifest.js', 'check-site.js']) {
+for (const step of ['scripts/build-version-data.js', 'build', 'tests/check-site.js']) {
   try {
-    const res = run(process.execPath, [step]);
+    const res = step === 'build' ? run('go', ['run', './cmd/site']) : run(process.execPath, [step]);
     if (/FAIL/.test(res)) out({ status: 'check-failed', step }, 3);
     log('  ' + step + ' ok');
   } catch (err) {
@@ -165,8 +165,7 @@ try {
   src = src.replace(/("web"\s*:\s*")[^"]*(")/, '$1' + local + '$2');
   src = src.replace(/("webAt"\s*:\s*")[^"]*(")/, '$1' + new Date().toISOString().slice(0, 10) + '$2');
   writeFileSync(deployPath, src, 'utf8');
-  run(process.execPath, ['build-version-data.js']);
-  run(process.execPath, ['build-update-manifest.js']);
+  run(process.execPath, ['scripts/build-version-data.js']);
   run(process.execPath, ['scripts/gh-publish.mjs', 'chore(release): 双端状态对齐 v' + local]);
   log('  双端状态已对齐');
 } catch (err) {

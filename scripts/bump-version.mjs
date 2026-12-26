@@ -46,32 +46,32 @@ function put(rel, content) {
   const old = fs.readFileSync(p, 'utf8');
   if (old !== content) { changed.push(rel); if (!DRY) fs.writeFileSync(p, content); }
 }
-for (const name of fs.readdirSync(ROOT)) {
-  if (!name.endsWith('.html') || name === 'single.html') continue;
-  const p = path.join(ROOT, name);
+for (const name of fs.readdirSync(path.join(ROOT, 'web/pages'))) {
+  if (!name.endsWith('.gohtml')) continue;
+  const p = path.join(ROOT, 'web/pages', name);
   let t = fs.readFileSync(p, 'utf8');
-  if (name === 'changelog.html') t = t.replace(/\r\n/g, '\n');
+  if (name === 'changelog.gohtml') t = t.replace(/\r\n/g, '\n');
   t = t.replace(/\?v=2\.\d+\.\d+/g, '?v=' + VER);
-  if (name !== 'changelog.html') t = t.replace(/beta v2\.\d+\.\d+/gi, (m) => (m.startsWith('BETA') ? 'BETA v' + VER : 'Beta v' + VER));
-  if (name === 'changelog.html') {
+  if (name !== 'changelog.gohtml') t = t.replace(/beta v2\.\d+\.\d+/gi, (m) => (m.startsWith('BETA') ? 'BETA v' + VER : 'Beta v' + VER));
+  if (name === 'changelog.gohtml') {
     if (!t.includes(anchor)) { console.error('changelog 找不到当前版本条目锚点'); process.exit(2); }
     t = t.replace('Beta v' + CUR + '</b>。</p>', 'Beta v' + VER + '</b>。</p>', 1);
     t = t.replace('<div class="log-current">Beta v' + CUR + '</div>', '<div class="log-current">Beta v' + VER + '</div>', 1);
     t = t.replace(anchor, entryHtml + anchor, 1);
   }
-  put(name, t);
+  put('web/pages/' + name, t);
 }
 {
-  const p = path.join(ROOT, 'sw.js');
+  const p = path.join(ROOT, 'web/public/sw.js');
   let t = fs.readFileSync(p, 'utf8');
   t = t.replace('yaka-v' + CUR, 'yaka-v' + VER);
-  put('sw.js', t);
+  put('web/public/sw.js', t);
 }
-{
-  const p = path.join(ROOT, 'package.json');
+for (const name of ['package.json', 'mygo.json']) {
+  const p = path.join(ROOT, name);
   const j = JSON.parse(fs.readFileSync(p, 'utf8'));
   j.version = VER;
-  put('package.json', JSON.stringify(j, null, 2) + '\n');
+  put(name, JSON.stringify(j, null, 2) + '\n');
 }
 console.log((DRY ? '[dry] ' : '') + 'bump ' + CUR + ' -> ' + VER + '，将改 ' + changed.length + ' 个文件：');
 for (const c of changed) console.log('  ' + c);

@@ -7,10 +7,10 @@ Windows 那边是 WinForms + WebView2；macOS 这边用 **Electron** 包同一�
 ```
 mac/
   main.js          主进程：把 www 目录挂到 app://ruzh/，开窗口、F11 全屏
-  prepare.mjs      把仓库根目录的网页资源拷进 mac/www（打包前必须跑）
+  prepare.mjs      用 Go 1.27.3+ 和 Node 20+ 构建站点，复制到 mac/www
   package.json     electron-builder 配置（dmg + zip，arm64/x64）
   www/             生成的，不进仓库
-.github/workflows/mac-build.yml   GitHub Actions：在 macos-14 上打出 dmg
+.github/workflows/macos-build.yml   GitHub Actions：在 macos-14 上打出 dmg
 ```
 
 ## 本地构建（需要一台 Mac）

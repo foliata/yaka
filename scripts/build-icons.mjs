@@ -19,4 +19,4 @@ for (const name of names) {
   const url = 'url("data:image/svg+xml,' + encodeURIComponent(svg) + '")';
   rules.push('[data-icon="' + name + '"] { --icon: ' + url + '; }');
 }
-await writeFile(new URL('../icons.css', import.meta.url), rules.join('\n') + '\n');
+await writeFile(new URL('../web/styles/icons.css', import.meta.url), rules.join('\n') + '\n');

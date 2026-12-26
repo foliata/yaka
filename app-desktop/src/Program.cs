@@ -107,7 +107,7 @@ namespace Yaka
     internal sealed partial class MainForm : Form
     {
         private const string AppHost = "app.local";
-        private const string StartPage = "https://" + AppHost + "/home.html";
+        private const string StartPage = "https://" + AppHost + "/learn.html";
         private const int InitAttempts = 3;
 
         private readonly string _baseDir;

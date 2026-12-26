@@ -29,9 +29,8 @@ if (!fs.existsSync(path.join(dist, 'Yaka.exe'))) {
   process.exit(1);
 }
 
-step('[1/4] 生成 update.json …');
-execFileSync(process.execPath, [path.join(root, 'build-update-manifest.js')], { cwd: root, stdio: 'inherit' });
-fs.copyFileSync(path.join(root, 'update.json'), path.join(dist, 'www', 'update.json'));
+step('[1/4] 检查更新清单 …');
+fs.accessSync(path.join(dist, 'www', 'update.json'));
 
 step('[2/4] 打包 payload.zip …');
 if (fs.existsSync(payload)) fs.unlinkSync(payload);

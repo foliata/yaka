@@ -18,8 +18,8 @@ npx cap init "俄汉记忆卡" com.ruzhcards.app --web-dir=android-www
 npx cap add android
 ```
 
-- `capacitor.config.ts`：appId=`com.ruzhcards.app`、appName=`俄汉记忆卡`、webDir 指向 staging 目录；
-- staging 准备脚本仿 `mac/prepare.mjs`：从仓库根目录拷网页文件（html/css/js/data/icons 等），**排除** `sources/*.pdf`（10MB，应用内链接改指线上，见下）与 `app-desktop/dist` 等构建产物；
+- `capacitor.config.json`：appId=`com.yaka.app`、appName=`Yaka`、webDir 指向 staging 目录；
+- `npm run android:prepare` 使用 Go 1.27.3+ 和 Node.js 20+ 构建站点，再把 WebAssembly、经典版和离线数据复制到 `android-www/`。原始 PDF 和安装包走线上。
 - 图标/启动图：由现有 `icons/icon-512.png`（再补 1024）派生各密度 mipmap 与 adaptive icon（前景+纯色背景）、启动页图。
 
 ## 3. 本项目适配点

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f6f4f1">
+<title>Диалоги и Текст · Yaka</title>
+<link rel="stylesheet" href="unit.css?v={{.Version}}">
+<link rel="stylesheet" href="texts.css?v={{.Version}}">
+<link rel="stylesheet" href="sidebar.css?v={{.Version}}">
+<script>
+/* 只有桌面应用（WebView2 里的 app.local）才加载 v3 界面；浏览器端保持原样式。
+   调试用：任意地址后加 ?ui=v3 也能预览 app 端样式。 */
+(function () {
+  var app = true; // 双端统一：浏览器端与桌面端加载同一套 v3 界面
+  if (!app) return;
+  document.documentElement.className += ' app-ui';
+  var files = ['app-v3.css?v={{.Version}}'];
+  files.forEach(function (href) {
+    var link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = href;
+    document.head.appendChild(link);
+  });
+})();
+</script>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+{{template "styles" .}}
+</head>
+<body data-page="texts">
+<header class="unit-header"></header>
+<main class="texts-main">
+  <div class="text-search" id="textSearchBox" hidden>
+    <div class="text-search-field">
+      <span data-icon="search" aria-hidden="true"></span>
+      <input id="textSearch" type="search" placeholder="搜索俄语或中文" autocomplete="off" aria-label="搜索对话和课文">
+      <button type="button" class="text-search-clear" id="textSearchClear" aria-label="清空搜索" hidden><span data-icon="x" aria-hidden="true"></span></button>
+    </div>
+    <p class="text-search-hint" id="textSearchHint" role="status"></p>
+  </div>
+  <div class="text-search-results" id="textSearchResults" hidden></div>
+  <div class="texts-list" id="textsList"></div>
+  <article class="reader" id="reader" lang="ru" hidden></article>
+</main>
+<nav class="sheet-list" id="bookSwitch" aria-label="选课本" hidden>
+  <a href="texts.html?book=b3" data-b="b3">大学俄语 3</a>
+  <a href="texts.html?book=b2" data-b="b2">大学俄语 2</a>
+  <a href="texts.html?book=b1" data-b="b1">大学俄语 1</a>
+</nav>
+<script src="page-bar.js?v={{.Version}}"></script>
+<script src="data/sources.js?v={{.Version}}"></script>
+<script src="data/extra-texts.js?v={{.Version}}"></script>
+<script src="data/text-search.js?v={{.Version}}"></script>
+<script src="data/texts-b2-data.js?v={{.Version}}"></script>
+<script src="data/texts-b1-data.js?v={{.Version}}"></script>
+<script src="data/text-search-b2.js?v={{.Version}}"></script>
+<script src="data/text-search-b1.js?v={{.Version}}"></script>
+<script src="data/korpus-search.js?v={{.Version}}"></script>
+<script src="texts.js?v={{.Version}}"></script>
+<script src="data/versions.js?v={{.Version}}"></script>
+<script src="data/deploy.js?v={{.Version}}"></script>
+<script src="pwa.js?v={{.Version}}"></script>
+
+</body>
+</html>

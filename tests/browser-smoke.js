@@ -6,12 +6,12 @@ let chromium;
 try { ({ chromium } = require('playwright')); }
 catch (err) { ({ chromium } = require('playwright-core')); }
 
-const root = path.resolve(__dirname, '..');
+const root = path.resolve(__dirname, '../dist');
 const mime = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8',
   '.png': 'image/png', '.ico': 'image/x-icon', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.woff2': 'font/woff2',
-  '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'
+  '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'
 };
 
 function serve() {
@@ -63,6 +63,47 @@ function watch(target, label) {
   const check = (name, ok, detail) => results.push((ok ? 'PASS ' : 'FAIL ') + name + (!ok && detail ? ' — ' + detail : ''));
 
   try {
+    // Exercise the real WASM entry and its service worker with a saved classic grade.
+    const reader = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const app = await reader.newPage();
+    watch(app, 'MyGo');
+    await app.addInitScript(() => {
+      if (!localStorage.getItem('yaka-unified-progress-v1')) {
+        localStorage.setItem('yaka-unified-progress-v1', JSON.stringify({
+          'w:dx1-l01-001': { g: 1, seen: 2, due: 1 }, 'custom': { seen: 7 }
+        }));
+      }
+    });
+    await app.goto(base);
+    await app.waitForSelector('#mygo canvas');
+    await app.waitForFunction(() => navigator.serviceWorker.controller && !document.querySelector('#loading'));
+    await reader.setOffline(true);
+    await app.goto(base + 'learn.html#/book/1/words/1');
+    await app.reload();
+    await app.waitForSelector('#mygo canvas');
+    await app.waitForFunction(() => localStorage.getItem('yaka-reader-v1'));
+    await app.keyboard.press('Space');
+    await app.keyboard.press('3');
+    check('MyGo 离线评分与续学', await poll(() => app.evaluate(() => {
+      const progress = JSON.parse(localStorage.getItem('yaka-unified-progress-v1'));
+      const word = progress['w:dx1-l01-001'];
+      return word.g === 3 && word.seen === 3 && word.due > Date.now() && progress.custom.seen === 7 &&
+        JSON.parse(localStorage.getItem('yaka-reader-v1')).Index === 1;
+    })));
+    await app.goto(base + 'learn.html#/book/3/phrases/4');
+    await app.waitForFunction(() => JSON.parse(localStorage.getItem('yaka-reader-v1')).Path.endsWith('/phrases/4'));
+    await app.keyboard.press('Space');
+    await app.keyboard.press('4');
+    await app.waitForFunction(() => localStorage.getItem('yaka-progress-v0.2'));
+    await app.goto(base + 'index.html?deck=lesson4');
+    await app.waitForSelector('.card .word');
+    check('MyGo 词组评分经过经典版后仍保留', await app.evaluate(() => {
+      const key = 'высокоскоростной поезд\u0001高铁';
+      return JSON.parse(localStorage.getItem('yaka-unified-progress-v1'))['p:' + key]?.g === 4 &&
+        JSON.parse(localStorage.getItem('yaka-progress-v0.2'))[key] === 'mastered' &&
+        JSON.parse(localStorage.getItem('yaka-schedule-v0.3'))[key]?.interval === 14;
+    }));
+    await reader.close();
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     const page = await context.newPage();
     watch(page, 'card');
@@ -115,7 +156,7 @@ function watch(target, label) {
     check('短片里点不到看不见的按钮', await page.evaluate(() => !document.documentElement.classList.contains('filming') || getComputedStyle(document.querySelector('.start')).pointerEvents === 'none'));
     await page.mouse.wheel(0, 40);
     check('滑一下就跳过短片，文字出现', await page.waitForFunction(() => !document.documentElement.classList.contains('filming') && +getComputedStyle(document.querySelector('.start')).opacity > .95, null, { timeout: 6000 }).then(() => true, () => false));
-    check('品牌页可进入首页', (await page.getAttribute('.start', 'href')) === 'home.html?pick=1');
+    check('品牌页可进入首页', (await page.getAttribute('.start', 'href')) === 'learn.html');
     /* 开源版 Chromium 不带 H.264，放不了时应停在静止画面 */
     const plays = await page.evaluate(() => !!document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"'));
     if (plays) check('桌前的循环在放', await poll(() => page.evaluate(() => { const v = document.querySelector('.view'); return !v.paused && v.currentTime > 0; }), 6000));

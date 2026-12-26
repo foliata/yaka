@@ -1,0 +1,9 @@
+{
+  "name": "Yaka",
+  "slug": "yaka",
+  "identifier": "com.foliata.yaka",
+  "version": "2.20.1",
+  "icon": "web/public/icons/icon-512.png",
+  "main": ".",
+  "out": "build"
+}

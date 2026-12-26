@@ -45,7 +45,7 @@ app-desktop/
 
 双击 `build.cmd`。
 
-它会重新编译 exe，并把项目根目录下的网页资源（html / css / js / data / icons / sources）复制到 `dist/Yaka/www`。
+构建需要 Go 1.27.3+ 和 Node.js 20+。脚本编译 exe，调用站点构建器，再把 MyGo 网页版和经典版复制到 `dist/Yaka/www`。
 
 > 重新构建不会删除 `Yaka.exe.WebView2`，所以学习进度不会丢。
 > 但如果整个 `dist` 目录被删掉，进度会一起消失——建议定期用页面里的「备份」功能导出。
@@ -76,7 +76,7 @@ app-desktop\installeruild-installer.mjs   → dist\Yaka-Setup-<版本>.exe
 
 ## 自动更新
 
-启动后按站点根目录的 `update.json`（由 `build-update-manifest.js` 生成）比对，只下载 sha1 变化的文件；菜单「文件 → 检查更新…」可手动触发。
+启动后按站点根目录的 `update.json`（由 `scripts/build-update-manifest.js` 生成）比对，只下载 sha1 变化的文件；菜单「文件 → 检查更新…」可手动触发。
 
 ## 菜单
 
