@@ -6,15 +6,38 @@ const (
 	gutter       = 16
 	radius       = 12
 	actionHeight = 44
-	contentWidth = 880
+	contentWidth = 720
+	desktopWidth = 1360
+	desktopMin   = 960
+	headerHeight = 60
+	pageInset    = 20
+	panelRadius  = 20
+	actionWidth  = 560
+	bodySize     = 16
+	mutedSize    = 14
+	captionSize  = 12
+	titleSize    = 24
+	rowHeight    = 56
+	heroHeight   = 52
 	russian      = "Literata RU"
 )
 
 var theme = func() *ui.Theme {
 	t := ui.LightTheme().WithAccent(ui.Hex("#c52b21"))
 	t.Surface = ui.Hex("#ffffff")
-	t.Text = ui.Hex("#201d1c")
+	t.Text = ui.Hex("#302926")
 	t.TextMuted = ui.Hex("#696666")
 	return t
 }()
 var canvas = ui.Hex("#f6f4f1")
+
+var (
+	filmDark    = ui.Hex("#121010")
+	filmMuted   = ui.Hex("#e6dfd4")
+	filmShadow  = ui.RGBA(18, 16, 16, 0.86)
+	filmClear   = ui.RGBA(18, 16, 16, 0.12)
+	fill        = ui.Hex("#f5f3f2")
+	stressColor = ui.Hex("#e93121")
+	shade       = ui.RGBA(0, 0, 0, 0.26)
+	mark        = ui.Hex("#fff1d6")
+)

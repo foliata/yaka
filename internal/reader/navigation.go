@@ -133,28 +133,34 @@ func (a *App) settings(c *ui.Context) {
 
 func (a *App) download(c *ui.Context) {
 	a.header(c, "下载应用")
-	ui.Segmented(c, &a.platform, "Mac", "Windows", "安卓", "网页").FillEqually().Height(actionHeight)
 	const release = "https://github.com/foliata/yaka/releases/latest/download/"
-	if a.platform == 2 {
-		ui.Text(c, "在安卓浏览器菜单中选择「安装应用」，首次联网打开并完成缓存后即可离线学习。")
-		if primary(c, "打开 Yaka 网页版").Clicked() {
-			openExternal("https://foliata.github.io/yaka/")
+	ui.Scroll(c).Grow(1).Gap(16).Padding(12, 0).Children(func() {
+		switch a.platform {
+		case 0, 1:
+			if primary(c, []string{"下载 Mac 版 · Apple 芯片", "下载 Windows 版"}[a.platform]).Height(heroHeight).Clicked() {
+				openExternal(release + []string{"Yaka-mac.dmg", "Yaka-Setup.exe"}[a.platform])
+			}
+			if a.platform == 0 {
+				caption(c, "Mac 版使用本地签名，尚未经过 Apple 公证。")
+				if quiet(c, "Intel 芯片 · ZIP").Clicked() {
+					openExternal(release + "Yaka-mac-intel.zip")
+				}
+			}
+		case 2, 3:
+			if primary(c, "打开 Yaka 网页版").Height(heroHeight).Clicked() {
+				openExternal("https://foliata.github.io/yaka/")
+			}
+			caption(c, "在浏览器菜单中选择「安装应用」或「添加到主屏幕」。首次联网完成缓存后即可离线学习。")
 		}
-		if quiet(c, "查看安卓版发布附件").Clicked() {
-			openExternal("https://github.com/foliata/yaka/releases/latest")
+	})
+	ui.Row(c).Center().Gap(8).Children(func() {
+		for i, name := range []string{"Mac", "Windows", "安卓", "网页"} {
+			if i != a.platform && quiet(c, name).Clicked() {
+				a.platform = i
+			}
 		}
-		return
-	}
-	if a.platform == 3 {
-		ui.Text(c, "在浏览器菜单中选择「安装应用」或「添加到主屏幕」。首次联网打开并完成缓存后即可离线学习。")
-		return
-	}
-	if primary(c, []string{"下载 Mac 版 · Apple 芯片", "下载 Windows 版"}[a.platform]).Clicked() {
-		openExternal(release + []string{"Yaka-mac.dmg", "Yaka-Setup.exe"}[a.platform])
-	}
-	if a.platform == 0 && quiet(c, "Intel 芯片 · ZIP").Clicked() {
-		openExternal(release + "Yaka-mac-intel.zip")
-	}
+	})
+	caption(c, "换设备前，请在「导入与备份」里导出完整备份。")
 	if quiet(c, "所有版本").Clicked() {
 		openExternal("https://github.com/foliata/yaka/releases")
 	}
