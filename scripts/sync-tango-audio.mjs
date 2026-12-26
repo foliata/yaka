@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = 'foliata/tango';
 const SOURCE = 'web/static/boot.js';
-const OUT = path.join(ROOT, 'tango-audio.js');
+const OUT = path.join(ROOT, 'web/public/tango-audio.js');
 const LOCK = path.join(ROOT, 'tango.lock.json');
 const START = '// --- 发音:';
 const END = '// --- page behind the window:';
@@ -106,7 +106,7 @@ if (update || !lock || wantRev !== lock.revision) {
     source: SOURCE,
     sha256: sha256(source),
     bytes: Buffer.byteLength(source),
-    generated: 'tango-audio.js'
+    generated: 'web/public/tango-audio.js'
   }, null, 2) + '\n');
   console.log('synced', REPO + '@' + revision.slice(0, 8), '->', path.basename(OUT));
 } else {

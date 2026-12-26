@@ -1,0 +1,8 @@
+/dist/
+/node_modules/
+/android-www/
+/logs/
+/.korpus-sync/
+/yaka
+/.site-*/
+/build/

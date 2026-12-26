@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f6f4f1">
+<title>Yaka · 大学俄语</title>
+<link rel="icon" href="favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,sans-serif}
+#loading {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px}
+</style>
+</head>
+<body>
+<div id="mygo"></div>
+<div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
+<script src="wasm_exec.js?v={{.}}"></script>
+<script src="tango-audio.js?v={{.}}"></script>
+<script>
+if ('serviceWorker' in navigator && !window.Capacitor) navigator.serviceWorker.register('./sw.js');
+(async () => {
+  const loading = document.getElementById('loading');
+  try {
+    const go = new Go();
+    const response = await fetch('yaka.wasm?v={{.}}');
+    if (!response.ok) throw new Error(response.statusText);
+    const result = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
+    const running = go.run(result.instance);
+    if (document.querySelector('#mygo canvas')) loading.remove();
+    await running;
+  } catch (error) { console.error(error); }
+  loading.querySelector('span').textContent = '课本未能加载，请检查网络。';
+  loading.querySelector('button').hidden = false;
+  document.body.append(loading);
+})();
+</script>
+</body></html>

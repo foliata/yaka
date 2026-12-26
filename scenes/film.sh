@@ -2,7 +2,7 @@
 # Frames from film.py -> icons/film. Usage: scenes/film.sh <wide frames dir> [tall frames dir]   (either may be "")
 # The take is frames 1-390; 391-570 loop, their last 20 dissolving into the 20 before the loop starts.
 set -e
-OUT="$(cd "$(dirname "$0")/.." && pwd)/icons/film"; mkdir -p "$OUT"
+OUT="$(cd "$(dirname "$0")/.." && pwd)/web/public/icons/film"; mkdir -p "$OUT"
 H264="-c:v libx264 -profile:v high -preset veryslow -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 -g 60 -movflags +faststart -an"
 GRAIN="noise=alls=3:allf=t,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p"      # keeps the dusk from banding
 make() { # name, frames, crf, size

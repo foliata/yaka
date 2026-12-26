@@ -1,4 +1,4 @@
-"""The opening shot of brand.html, one take: a winter dusk, a train, a window, a table.
+"""The opening shot of Yaka’s About view, one take: a winter dusk, a train, a window, a table.
 
     blender -b --python-exit-code 1 -P scenes/film.py -- --out /tmp/rz-film/a [--size 1920x1080] [--frames 1-570] [--spp 48]
 

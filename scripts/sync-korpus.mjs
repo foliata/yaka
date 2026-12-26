@@ -79,8 +79,10 @@ try {
   if (searchOnly && !isDeepStrictEqual(texts(stage), texts(data))) {
     throw new Error('课文已更新，请运行 npm run korpus:sync 同步全部内容。');
   }
-  const files = fs.readdirSync(stage).filter(name => !searchOnly || /^(korpus-search|text-search(-b[12])?)\.js$/.test(name));
-  if (!files.includes('korpus-search.js') || files.some(name => lock.ownedByRuZhCards.includes('data/' + name))) {
+  // The MyGo search uses the indices directly, without the standalone search runtime.
+  const files = fs.readdirSync(stage).filter(name =>
+    name !== 'korpus-search.js' && (!searchOnly || /^text-search(-b[12])?\.js$/.test(name)));
+  if (!['text-search.js', 'text-search-b1.js', 'text-search-b2.js'].every(name => files.includes(name)) || files.some(name => lock.ownedByRuZhCards.includes('data/' + name))) {
     throw new Error('Korpus 导出清单不匹配。');
   }
   if (!searchOnly) {

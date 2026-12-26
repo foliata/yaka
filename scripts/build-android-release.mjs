@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* 安卓正式签名版构建：prepare(版本戳) → cap sync → assembleRelease（release keystore 签名）
-   → 校验签名 → 覆盖 download/RuZhCards-Android.apk（同源下载）→ 推仓库 → 挂到对应 Release 附件。
+   → 校验签名 → 挂到对应 Release 附件。
    签名材料在 D:/Tools/ruzhcards-signing.txt（KEY=VALUE，含密码；勿入仓库，须双备份）。
    缺 keystore 时以退出码 2 结束（auto-publish 钩子会非致命跳过）。 */
 import fs from 'node:fs';
@@ -80,20 +80,18 @@ try {
 
 const verSrc = fs.readFileSync(path.join(ROOT, 'data/versions.js'), 'utf8');
 const ver = (verSrc.match(/"current"\s*:\s*"([\d.]+)"/) || [])[1] || 'unknown';
-const stableDest = path.join(ROOT, 'download/RuZhCards-Android.apk');
-const verDest = path.join(relDir, 'RuZhCards-Android-' + ver + '.apk');
-fs.mkdirSync(path.join(ROOT, 'download'), { recursive: true });
+const stableDest = path.join(relDir, 'Yaka-Android.apk');
+const verDest = path.join(relDir, 'Yaka-Android-' + ver + '.apk');
 fs.copyFileSync(apk, stableDest);
 fs.copyFileSync(apk, verDest);
 const sha = crypto.createHash('sha256').update(fs.readFileSync(stableDest)).digest('hex');
 log('APK v' + ver + ' 大小 ' + (fs.statSync(stableDest).size / 1024 / 1024).toFixed(1) + 'MB sha256 ' + sha);
 
-run(`node scripts/gh-publish.mjs "release: 安卓签名APK v${ver}"`);
 try {
   run(`gh release view v${ver} --repo foliata/yaka`);
   run(`gh release upload v${ver} "${stableDest}" "${verDest}" --repo foliata/yaka --clobber`);
   log('Release v' + ver + ' 附件已更新');
 } catch {
-  log('Release v' + ver + ' 不存在，跳过附件上传（同源 download/ 已更新）');
+  log('Release v' + ver + ' 不存在，跳过附件上传');
 }
 log('done');

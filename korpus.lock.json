@@ -5,8 +5,7 @@
   "output": "data",
   "ownedByRuZhCards": [
     "data/versions.js",
-    "data/deploy.js",
-    "data/decks-source.js"
+    "data/deploy.js"
   ],
   "searchRevision": "a51fe31c479329b52df30a0e7192accc050bce0e",
   "inventory": {

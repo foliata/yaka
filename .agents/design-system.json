@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "mode": "warn",
+  "token_files": [
+    "web/launcher.tmpl",
+    "internal/reader/tokens.go"
+  ],
+  "shared_ui_dirs": [
+    "internal/reader/"
+  ],
+  "tokens": {
+    "spacing_grid": 4,
+    "forbid_raw_colors": true,
+    "allowed_radii": [
+      0,
+      4,
+      8,
+      12,
+      16,
+      20,
+      24,
+      9999
+    ],
+    "forbid_raw_typography": false
+  },
+  "semantics": {
+    "primary_action": {
+      "canonical": "theme.Accent",
+      "forbid_patterns": [],
+      "reason": "同一交互语义在全应用必须保持统一视觉表达"
+    }
+  },
+  "forbidden_patterns": [],
+  "components": {
+    "header": {
+      "defined_in": "internal/reader/app.go"
+    },
+    "row": {
+      "defined_in": "internal/reader/app.go"
+    }
+  },
+  "visual_locks": [
+    "internal/reader/app_test.go",
+    "tests/browser-smoke.js"
+  ]
+}

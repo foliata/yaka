@@ -23,66 +23,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-go@v6
         with:
-          node-version: '20'
-
-      - name: Install deps
-        working-directory: mac
-        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-
-      - name: Prepare web assets
-        working-directory: mac
-        run: node prepare.mjs
-
-      # 两个架构分开构建：并行构建时两个 dmg 会挂同名卷，hdiutil detach 容易失败
-      - name: "Build arm64 (dmg + zip)"
-        working-directory: mac
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac dmg zip --arm64 --publish never
-
-      - name: "Build x64 (zip)"
-        working-directory: mac
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx electron-builder --mac zip --x64 --publish never
-
-      - name: Show artifacts
-        working-directory: mac
-        run: ls -lh dist
-
-      - name: Make stable-named copy (arm64 dmg + zip)
-        working-directory: mac
+          go-version-file: go.mod
+      - name: Build native MyGo bundles
         run: |
-          ls -lh dist || true
-          arm_dmg=$(ls dist/*arm64*.dmg 2>/dev/null | head -1 || true)
-          if [ -n "$arm_dmg" ]; then cp "$arm_dmg" dist/Yaka-mac.dmg; fi
-          arm_zip=$(ls dist/*arm64*.zip 2>/dev/null | head -1 || true)
-          if [ -n "$arm_zip" ]; then cp "$arm_zip" dist/Yaka-mac.zip; fi
-          x64_zip=$(ls dist/*x64*.zip 2>/dev/null | head -1 || true)
-          if [ -n "$x64_zip" ]; then cp "$x64_zip" dist/Yaka-mac-intel.zip; fi
-          ls -lh dist/*.dmg dist/*.zip 2>/dev/null || true
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+          go tool mygo build -platform darwin/arm64 -sign - -skip-notarize
+          go tool mygo build -platform darwin/amd64 -sign - -skip-notarize -skip-dmg
+          codesign --verify --deep --strict build/darwin-arm64/Yaka.app
+          codesign --verify --deep --strict build/darwin-amd64/Yaka.app
+          cp build/darwin-arm64/*.dmg build/Yaka-mac.dmg
+          ditto -c -k --keepParent build/darwin-arm64/Yaka.app build/Yaka-mac.zip
+          ditto -c -k --keepParent build/darwin-amd64/Yaka.app build/Yaka-mac-intel.zip
+      - uses: actions/upload-artifact@v4
         with:
           name: yaka-mac
-          path: |
-            mac/dist/*.dmg
-            mac/dist/*.zip
-            mac/dist/latest-mac.yml
-            mac/dist/*.blockmap
+          path: build/Yaka-mac*
           if-no-files-found: error
-
-      - name: Attach to release (tag builds only)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.attach_to_release != ''
         with:
-          files: |
-            mac/dist/*.dmg
-            mac/dist/*.zip
-            mac/dist/latest-mac.yml
-            mac/dist/*.blockmap
-          fail_on_unmatched_files: false
+          tag_name: ${{ inputs.attach_to_release || github.ref_name }}
+          files: build/Yaka-mac*
+          fail_on_unmatched_files: true
