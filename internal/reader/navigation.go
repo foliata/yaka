@@ -135,12 +135,22 @@ func (a *App) download(c *ui.Context) {
 	a.header(c, "下载应用")
 	ui.Segmented(c, &a.platform, "Mac", "Windows", "安卓", "网页").FillEqually().Height(actionHeight)
 	const release = "https://github.com/foliata/yaka/releases/latest/download/"
+	if a.platform == 2 {
+		ui.Text(c, "在安卓浏览器菜单中选择「安装应用」，首次联网打开并完成缓存后即可离线学习。")
+		if primary(c, "打开 Yaka 网页版").Clicked() {
+			openExternal("https://foliata.github.io/yaka/")
+		}
+		if quiet(c, "查看安卓版发布附件").Clicked() {
+			openExternal("https://github.com/foliata/yaka/releases/latest")
+		}
+		return
+	}
 	if a.platform == 3 {
 		ui.Text(c, "在浏览器菜单中选择「安装应用」或「添加到主屏幕」。首次联网打开并完成缓存后即可离线学习。")
 		return
 	}
-	if primary(c, []string{"下载 Mac 版 · Apple 芯片", "下载 Windows 版", "下载安卓版"}[a.platform]).Clicked() {
-		openExternal(release + []string{"Yaka-mac.dmg", "Yaka-Setup.exe", "Yaka-Android.apk"}[a.platform])
+	if primary(c, []string{"下载 Mac 版 · Apple 芯片", "下载 Windows 版"}[a.platform]).Clicked() {
+		openExternal(release + []string{"Yaka-mac.dmg", "Yaka-Setup.exe"}[a.platform])
 	}
 	if a.platform == 0 && quiet(c, "Intel 芯片 · ZIP").Clicked() {
 		openExternal(release + "Yaka-mac-intel.zip")

@@ -16,7 +16,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key !== cacheName && (key.startsWith(prefix) || /^yaka-v[\d.]+(-mygo)?$/.test(key))) await caches.delete(key);
+      if (key !== cacheName && (key.startsWith(prefix) || /^yaka-v[\d.]+(-(mygo|library))?$/.test(key))) await caches.delete(key);
     }
     await self.clients.claim();
   })());
