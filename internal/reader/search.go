@@ -110,25 +110,30 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 	for i, source := range card.Sources {
 		key := c.Key(strconv.Itoa(i))
 		if title := strings.TrimSpace(source.Book + " " + source.Unit + " " + source.Number + " " + source.Title); title != "" {
-			ui.Text(key, title).TextColor(theme.TextMuted)
+			if links && source.Number != "" {
+				title = "来源 · " + source.Number
+			}
+			ui.Text(key, title).FontSize(captionSize).TextColor(theme.Accent)
 		}
 		if source.Quote == "" && source.Text != "" {
-			ui.Text(key, source.Text).Font(russian).FontSize(16).Selectable()
+			a.highlight(key, card.Front, source.Text)
 		}
 		if source.Quote != "" {
-			ui.Text(key, source.Quote).Font(russian).FontSize(16).LineHeight(1.5).Selectable()
+			a.highlight(key, card.Front, source.Quote)
 		}
 		if !links {
 			continue
 		}
-		if source.TextKey != "" && quiet(key, "阅读原文").Clicked() {
+		if source.TextKey != "" && quiet(key, "阅读原文").AlignSelf(ui.Start).Clicked() {
 			for _, l := range a.library.Lessons {
 				if l.Module != "texts" {
 					continue
 				}
 				for j, p := range l.Cards {
 					if p.ID == source.TextKey {
-						a.start(l, j)
+						a.source = &returnCard{a.current, a.revealed, a.reverse, a.reference}
+						a.move(l, j)
+						a.router.Push(l.Path)
 						return
 					}
 				}
@@ -159,7 +164,6 @@ func (a *App) details(c *ui.Context, card study.Card) {
 			}
 		}
 	}
-	a.citations(c, card, true)
 }
 
 func (a *App) unit(c *ui.Context) {
@@ -184,7 +188,7 @@ func (a *App) unit(c *ui.Context) {
 			}
 		}
 	})
-	if primary(c, "从头开始").Clicked() {
+	if primary(c, "背这一课").Clicked() {
 		a.start(l, 0)
 	}
 }

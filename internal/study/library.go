@@ -13,6 +13,8 @@ import (
 
 type Card struct {
 	ID, Front, Back, Note, Audio string
+	Examples                     []string
+	Exercise                     *Exercise
 	Forms                        [][]string
 	SearchText, Tag              string
 	Grammar                      []string
@@ -21,7 +23,15 @@ type Card struct {
 	Phrase                       *Phrase
 }
 
+type Exercise struct {
+	Full, Zh, Rule, HintNote, Src, SecShort, SecTitle string
+	Sec                                               int
+	Concept                                           string
+	Points                                            []string
+}
+
 type Lesson struct {
+	Topic                       string
 	Path, Title, Module, DeckID string
 	Book                        int
 	Cards                       []Card
@@ -44,8 +54,8 @@ type Library struct {
 	Versions []Version
 }
 
-var Modules = []string{"words", "phrases", "grammar", "translation", "texts"}
-var Names = map[string]string{"words": "单词", "phrases": "词组", "grammar": "语法", "translation": "翻译", "texts": "课文与对话"}
+var Modules = []string{"words", "phrases", "translation", "grammar", "texts"}
+var Names = map[string]string{"words": "单词", "phrases": "词组", "grammar": "语法", "translation": "翻译", "texts": "课文"}
 var stress = regexp.MustCompile("\\[([А-Яа-яЁё])\\]")
 
 func accent(s string) string { return stress.ReplaceAllString(s, "$1́") }
@@ -104,9 +114,9 @@ func Load(files fs.FS) (*Library, error) {
 }
 
 type passage struct {
-	ID, Unit, Number, Title, Text, PDF, Page string
-	PDFPage                                  any
-	Lesson                                   int
+	ID, Unit, Kind, Number, Title, Text, PDF, Page string
+	PDFPage                                        any
+	Lesson                                         int
 }
 
 type table struct {
@@ -173,10 +183,13 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 	}
 	for _, w := range words.Items {
 		note := strings.TrimSpace(w.Pos + " " + w.Gender)
+		var lines []string
 		for _, id := range w.Ex {
-			note = strings.TrimSpace(note + "\n\n" + examples[id])
+			if examples[id] != "" {
+				lines = append(lines, examples[id])
+			}
 		}
-		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Forms: forms[w.ID].rows(), Audio: w.Audio})
+		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Examples: lines, Forms: forms[w.ID].rows(), Audio: w.Audio})
 	}
 	return nil
 }
@@ -184,10 +197,15 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 func loadGrammar(files fs.FS, suffix, prefix, grammarID string, add addCard) error {
 	var grammar struct {
 		Units []struct {
-			N     int
+			N        int
+			Sections []struct {
+				Concept string
+				Points  []string
+			}
 			Cards []struct {
-				Q, A, Full, Zh, Rule string
-				Index                *int `json:"_gi"`
+				Exercise
+				Q, A  string
+				Index *int `json:"_gi"`
 			}
 		}
 	}
@@ -200,7 +218,11 @@ func loadGrammar(files fs.FS, suffix, prefix, grammarID string, add addCard) err
 				j = *q.Index
 			}
 			id := fmt.Sprintf("%s%d:%d", grammarID, unit.N, j)
-			add("grammar", unit.N, Card{ID: id, Front: q.Q, Back: q.A, Note: strings.TrimSpace(q.Full + "\n" + q.Zh + "\n\n" + q.Rule)})
+			if q.Sec >= 0 && q.Sec < len(unit.Sections) {
+				sec := unit.Sections[q.Sec]
+				q.Concept, q.Points = sec.Concept, sec.Points
+			}
+			add("grammar", unit.N, Card{ID: id, Front: q.Q, Back: q.A, Exercise: &q.Exercise, Note: strings.TrimSpace(q.Zh + "\n" + q.Rule)})
 		}
 	}
 	return nil
@@ -292,7 +314,17 @@ func loadPassages(files fs.FS, book int, prefix string, add addCard) error {
 		if p.Text == "" {
 			return fmt.Errorf("empty passage: %s", p.ID)
 		}
-		card := Card{ID: p.ID, Front: strings.TrimSpace(p.Number + "  " + p.Title), Back: accent(p.Text)}
+		title := strings.TrimSpace(p.Title)
+		if strings.HasPrefix(title, "Урок ") {
+			_, title, _ = strings.Cut(title, " · ")
+		}
+		label := strings.NewReplacer("课文", "Текст", "对话", "Диалог").Replace(p.Number)
+		if title == "" {
+			title = label
+		} else if !strings.HasPrefix(title, "Диалог") && !strings.HasPrefix(title, "Текст") && label != "" {
+			title = strings.TrimSuffix(label, " 1") + " · " + title
+		}
+		card := Card{ID: p.ID, Front: title, Back: accent(p.Text)}
 		if p.PDF != "" {
 			card.Sources = []Source{{PDF: p.PDF, Page: p.Page, PDFPage: p.PDFPage}}
 		}

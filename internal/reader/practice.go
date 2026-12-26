@@ -30,19 +30,33 @@ func (p *practiceOptions) init(a *App) {
 	}
 	if a.Plan.Mode == "" && len(p.units) == 0 {
 		for _, l := range a.library.Lessons {
-			if l.DeckID != "" {
+			if l.DeckID != "" && l.Book == 3 {
 				p.units[l.DeckID] = true
 			}
 		}
 	}
 }
 
+// Display and practice the selected lessons in the same book order as the shelf.
+func (a *App) practiceLessons() []*study.Lesson {
+	var lessons []*study.Lesson
+	for i := len(a.library.Books) - 1; i >= 0; i-- {
+		lessons = append(lessons, a.library.Books[i].Lessons["phrases"]...)
+	}
+	for _, l := range a.library.Lessons {
+		if l.Book == 0 && l.DeckID != "" {
+			lessons = append(lessons, l)
+		}
+	}
+	return lessons
+}
+
 func (p *practiceOptions) selection(a *App) []study.Card {
 	now := time.Now().UnixMilli()
 	seen := map[string]bool{}
 	var cards []study.Card
-	for _, l := range a.library.Lessons {
-		if l.DeckID == "" || p.mode != 2 && !p.units[l.DeckID] {
+	for _, l := range a.practiceLessons() {
+		if p.mode != 2 && !p.units[l.DeckID] {
 			continue
 		}
 		for _, card := range l.Cards {
@@ -62,55 +76,33 @@ func (a *App) planner(c *ui.Context, quiz bool) {
 	if quiz {
 		title = "随机抽查"
 	}
-	a.header(c, title)
+	a.topBar(c, title, "练习设置", false)
 	p := &a.practice
-	ui.Segmented(c, &p.mode, "顺序", "错题与到期", "自选").FillEqually().Height(actionHeight)
-	ui.Row(c).Gap(12).Children(func() {
-		ui.Segmented(c, &p.direction, "俄译汉", "汉译俄").Grow(1).FillEqually()
-		if !quiz {
-			ui.Checkbox(c, &p.shuffle, "随机")
-		}
-		if quiet(c, "全选").Clicked() {
-			for _, l := range a.library.Lessons {
-				if l.DeckID != "" {
-					if p.mode == 2 {
-						for _, card := range l.Cards {
-							p.keys[card.ID] = true
-						}
-					} else {
-						p.units[l.DeckID] = true
-					}
-				}
-			}
-		}
-		if quiet(c, "清空").Clicked() {
-			if p.mode == 2 {
-				clear(p.keys)
-			} else {
-				clear(p.units)
-			}
-		}
-	})
-	if quiz {
-		ui.Segmented(c, &p.limit, "20", "50", "100", "自定").FillEqually()
-		if p.limit == 3 {
-			ui.TextInput(c, &p.count).Placeholder("题数").Height(actionHeight)
-		}
-	}
 	ui.Scroll(c).Grow(1).Gap(8).Children(func() {
-		for _, l := range a.library.Lessons {
-			if l.DeckID == "" {
-				continue
-			}
+		book := -1
+		lessons := a.practiceLessons()
+		for _, l := range lessons {
 			key := c.Key(l.Path)
-			name := l.Title
-			if l.Book > 0 {
-				name = fmt.Sprintf("第 %d 册 · %s", l.Book, l.Title)
+			if book != l.Book {
+				book = l.Book
+				heading := "我的卡组"
+				if book > 0 {
+					heading = a.library.Books[book-1].Title
+				}
+				ui.Text(c, heading).FontWeight(600).FontSize(bodySize)
 			}
+			name := fullTitle(l)
 			if p.mode != 2 {
 				selected := p.units[l.DeckID]
-				if ui.Checkbox(key, &selected, name).Height(actionHeight).Changed() {
-					p.units[l.DeckID] = selected
+				if ui.ButtonBase(key).Label(name).MinHeight(actionHeight).Gap(12).Children(func() {
+					box := ui.Box(c).Size(20, 20).Radius(8).Background(fill).Center()
+					if selected {
+						box.Background(theme.Accent).Children(func() { ui.Icon(c, iconCheck).Size(14, 14).TextColor(theme.Surface) })
+					}
+					ui.Text(c, name).Grow(1).MinWidth(0).FontSize(bodySize)
+					ui.Textf(c, "%d 张", len(l.Cards)).TextColor(theme.TextMuted)
+				}).Clicked() {
+					p.units[l.DeckID] = !selected
 				}
 				continue
 			}
@@ -137,7 +129,7 @@ func (a *App) planner(c *ui.Context, quiz bool) {
 		custom, _ := strconv.Atoi(p.count)
 		n = max(0, min(n, []int{20, 50, 100, custom}[p.limit]))
 	}
-	if primary(c, fmt.Sprintf("开始 · %d 张", n)).Disabled(n == 0).Clicked() {
+	if primary(c, fmt.Sprintf("开始 · %d 张", n)).Height(heroHeight).MaxWidth(actionWidth).FillWidth().AlignSelf(ui.Center).Disabled(n == 0).Clicked() {
 		h := a.history
 		h.Plan = plan{Mode: []string{"sequential", "review", "custom"}[p.mode], Units: maps.Clone(p.units)}
 		for k, v := range p.keys {
@@ -175,10 +167,10 @@ func (a *App) resume() {
 	a.session = nil
 	a.current = a.Last
 	a.revealed = false
-	a.forms = false
+	a.reference = 0
 	a.reverse = false
 	run := a.Active
-	if run == nil || a.Last.Path != "/session" {
+	if run == nil {
 		return
 	}
 	index := map[string]study.Card{}
@@ -200,7 +192,9 @@ func (a *App) resume() {
 	}
 	a.session = l
 	a.quiz = run.Quiz
-	a.reverse = run.Reverse
+	if a.Last.Path == "/session" {
+		a.reverse = run.Reverse
+	}
 	a.answers = maps.Clone(run.Answers)
 	if a.answers == nil {
 		a.answers = map[string]int{}
@@ -256,4 +250,42 @@ func (a *App) lessonOptions(c *ui.Context, l *study.Lesson) {
 			a.run(cards, l.Title, false, a.reverse)
 		}
 	})
+}
+
+func (a *App) practiceSettings(c *ui.Context) {
+	p := &a.practice
+	quiz := a.router.Path() == "/quiz"
+	ui.Segmented(c, &p.mode, "顺序", "错题与到期", "自选").FillEqually().Height(actionHeight)
+	ui.Row(c).Gap(12).Children(func() {
+		ui.Segmented(c, &p.direction, "俄译汉", "汉译俄").Grow(1).FillEqually()
+		if !quiz {
+			ui.Checkbox(c, &p.shuffle, "随机")
+		}
+		if quiet(c, "全选").Clicked() {
+			for _, l := range a.library.Lessons {
+				if l.DeckID != "" {
+					if p.mode == 2 {
+						for _, card := range l.Cards {
+							p.keys[card.ID] = true
+						}
+					} else {
+						p.units[l.DeckID] = true
+					}
+				}
+			}
+		}
+		if quiet(c, "清空").Clicked() {
+			if p.mode == 2 {
+				clear(p.keys)
+			} else {
+				clear(p.units)
+			}
+		}
+	})
+	if quiz {
+		ui.Segmented(c, &p.limit, "20", "50", "100", "自定").FillEqually()
+		if p.limit == 3 {
+			ui.TextInput(c, &p.count).Placeholder("题数").Height(actionHeight)
+		}
+	}
 }

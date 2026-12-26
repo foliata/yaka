@@ -213,6 +213,25 @@ func (a *App) decks(c *ui.Context) {
 	}
 }
 
+func (a *App) confirmImport(h history, restoring bool) bool {
+	if !restoring || !a.readOnly {
+		return a.apply(h)
+	}
+	// Keep a recovery copy before a confirmed replacement of unreadable data.
+	if len(a.saved) > 0 {
+		if err := save(stateKey+"-unreadable", a.saved); err != nil {
+			a.message = err.Error()
+			return false
+		}
+	}
+	a.readOnly = false
+	if !a.apply(h) {
+		a.readOnly = true
+		return false
+	}
+	return true
+}
+
 func (a *App) importView(c *ui.Context) {
 	e := &a.editor
 	title := "导入与备份"
@@ -247,7 +266,7 @@ func (a *App) importView(c *ui.Context) {
 		if quiet(c, "继续编辑").Clicked() {
 			e.preview = nil
 		}
-		if primary(c, label).Clicked() && a.apply(h) {
+		if primary(c, label).Clicked() && a.confirmImport(h, e.restoring) {
 			a.editor = editor{}
 			a.router.Replace("/decks")
 		}

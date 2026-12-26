@@ -1,6 +1,6 @@
 # Android 打包
 
-Yaka 使用 Capacitor 9 承载 MyGo 的 WebAssembly 构建。应用标识为 `com.yaka.app`，资源目录为 `android-www/`。准备 Go 1.27.3+、Node.js、JDK 21 和 Android SDK，首次创建本地 Android 工程时运行以下命令。
+Yaka 使用 Capacitor 9 承载 MyGo 的 WebAssembly 构建。应用标识为 `com.ruzhcards.app`，资源目录为 `android-www/`。准备 Go 1.27.3+、Node.js、JDK 21 和 Android SDK，首次创建本地 Android 工程时运行以下命令。
 
 ~~~sh
 npm install

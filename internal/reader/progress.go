@@ -48,6 +48,7 @@ type plan struct {
 }
 
 type practiceRun struct {
+	Index         int
 	Title         string
 	IDs           []string
 	Quiz, Reverse bool
@@ -55,20 +56,24 @@ type practiceRun struct {
 }
 
 type history struct {
-	Active      *practiceRun      `json:"active,omitempty"`
-	Format      string            `json:"format"`
-	Version     int               `json:"version"`
-	Decks       []study.Deck      `json:"decks"`
-	Deleted     map[string]bool   `json:"deleted"`
-	Progress    map[string]record `json:"progress"`
-	Last        position          `json:"last"`
-	Plan        plan              `json:"plan"`
-	DefaultBook int               `json:"defaultBook"`
+	Positions   map[string]position `json:"positions,omitempty"`
+	Active      *practiceRun        `json:"active,omitempty"`
+	Format      string              `json:"format"`
+	Version     int                 `json:"version"`
+	Decks       []study.Deck        `json:"decks"`
+	Deleted     map[string]bool     `json:"deleted"`
+	Progress    map[string]record   `json:"progress"`
+	Last        position            `json:"last"`
+	Plan        plan                `json:"plan"`
+	DefaultBook int                 `json:"defaultBook"`
 }
 
 func (h *history) defaults() {
 	h.Format = "yaka-backup"
 	h.Version = 2
+	if h.Positions == nil {
+		h.Positions = map[string]position{}
+	}
 	if h.Progress == nil {
 		h.Progress = map[string]record{}
 	}
@@ -98,7 +103,7 @@ type previous struct {
 }
 
 func (p previous) migrate(h *history) {
-	h.Decks = slices.DeleteFunc(p.Decks, func(d study.Deck) bool { return d.ID == "plan" })
+	h.Decks = slices.DeleteFunc(p.Decks, func(d study.Deck) bool { return d.ID == "plan" || len(d.Cards) == 0 && p.Deleted[d.ID] })
 	h.Deleted = p.Deleted
 	h.Plan = p.Plan
 	h.defaults()
@@ -110,9 +115,17 @@ func (p previous) migrate(h *history) {
 		grade := 1
 		if status == "mastered" {
 			grade = 3
+		} else if status != "review" {
+			continue
 		}
 		schedule := p.Schedule[key]
-		due, _ := time.ParseInLocation(time.DateOnly, schedule.Due, time.Local)
+		due, err := time.ParseInLocation(time.DateOnly, schedule.Due, time.Local)
+		if err != nil {
+			due = time.Now()
+			if grade == 3 {
+				due = due.Add(72 * time.Hour)
+			}
+		}
 		h.Progress[id] = record{Grade: grade, Seen: 1 + schedule.Lapses, Due: due.UnixMilli()}
 	}
 }
@@ -143,7 +156,16 @@ func (a *App) loadHistory() error {
 			"yaka-plan-v1":       &old.Plan,
 		} {
 			if err := readJSON(key, target); err != nil {
-				return err
+				switch key {
+				case positionKey:
+					h.Last = position{}
+				case "yaka-plan-v1":
+					old.Plan = plan{}
+				case "yaka-schedule-v0.3":
+					old.Schedule = nil
+				default:
+					return err
+				}
 			}
 		}
 		if len(old.Decks) == 0 {
@@ -225,7 +247,7 @@ func (a *App) grade(l *study.Lesson, i, g int) error {
 		h.Active = &run
 	}
 	if i+1 < len(l.Cards) {
-		h.Last = position{l.Path, i + 1}
+		h.locate(l, i+1)
 	} else if l == a.session {
 		h.Active = nil
 		h.Last = position{}
@@ -240,11 +262,25 @@ func (a *App) remember(path string, index int) {
 		return
 	}
 	h := a.history
-	h.Last = pos
-	if path != "/session" {
-		h.Active = nil
-	}
+	h.locate(a.lesson(path), index)
 	a.persist(h)
+}
+
+func (h *history) locate(l *study.Lesson, index int) {
+	h.Last = position{l.Path, index}
+	if l.Path == "/session" {
+		if h.Active != nil {
+			run := *h.Active
+			run.Index = index
+			h.Active = &run
+		}
+		return
+	}
+	h.Positions = maps.Clone(h.Positions)
+	h.Positions[l.Path] = h.Last
+	if l.Book > 0 {
+		h.Positions[fmt.Sprintf("/book/%d/%s", l.Book, l.Module)] = h.Last
+	}
 }
 
 func previousPosition(lib *study.Library) position {

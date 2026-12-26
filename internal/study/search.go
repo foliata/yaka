@@ -55,10 +55,11 @@ func (lib *Library) loadIndex(files fs.FS) error {
 		lib.Lemmas[Normalize(form)] = []string{Normalize(word)}
 	}
 	sections := map[string]string{}
-	for _, item := range [][2]string{{"text-search", ""}, {"text-search-b1", "_B1"}, {"text-search-b2", "_B2"}} {
+	for book, item := range [][2]string{{"text-search", ""}, {"text-search-b1", "_B1"}, {"text-search-b2", "_B2"}} {
 		var index struct {
-			Forms    map[string][]string
-			Sections []struct {
+			UnitTitles map[string]string
+			Forms      map[string][]string
+			Sections   []struct {
 				ID     string
 				Lemmas []string
 				Zh     []struct{ Ru, Zh string }
@@ -66,6 +67,11 @@ func (lib *Library) loadIndex(files fs.FS) error {
 		}
 		if err := read(files, item[0], "RU_ZH_TEXT_SEARCH"+item[1], &index); err != nil {
 			return err
+		}
+		for _, l := range lib.Lessons {
+			if l.Book == []int{3, 1, 2}[book] {
+				l.Topic = index.UnitTitles[l.Title]
+			}
 		}
 		for form, lemmas := range index.Forms {
 			for _, id := range lemmas {
@@ -108,7 +114,7 @@ func (lib *Library) indexCard(card *Card) {
 	if len(card.Sources) == 0 && card.Phrase != nil {
 		card.Sources = lib.Sources[Normalize(card.Front)]
 	}
-	text := Normalize(strings.Join([]string{card.Front, card.Back, card.Tag, card.Note, strings.Join(card.Variants, " ")}, " "))
+	text := Normalize(strings.Join([]string{card.Front, card.Back, card.Tag, card.Note, strings.Join(card.Examples, " "), strings.Join(card.Variants, " ")}, " "))
 	var terms strings.Builder
 	terms.WriteString(text)
 	for _, w := range RussianWord.FindAllString(text, -1) {
