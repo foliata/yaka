@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -11,13 +12,15 @@ import (
 
 type returnCard struct {
 	position
-	revealed, reverse bool
-	tab               int
+	revealed bool
+	tab      int
 }
 
 func (a *App) start(l *study.Lesson, i int) {
 	a.source = nil
-	a.reverse = false
+	if l != a.session && l.Module != "texts" && !slices.Contains(a.order(l), i) {
+		a.clearScope()
+	}
 	a.move(l, i)
 	a.router.Push(l.Path)
 }
@@ -25,6 +28,13 @@ func (a *App) start(l *study.Lesson, i int) {
 func (a *App) move(l *study.Lesson, i int) {
 	a.revealed = false
 	a.reference = 0
+	a.undo = nil
+	a.word = -1
+	a.jumping = false
+	clear(a.opened)
+	if a.current.Path != l.Path {
+		a.filter = ""
+	}
 	i = max(0, min(i, len(l.Cards)-1))
 	if l.Book > 0 {
 		a.bookID = l.Book
@@ -41,11 +51,10 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 		s := a.source
 		a.source = nil
 		a.move(l, s.Index)
-		a.revealed, a.reverse, a.reference = s.revealed, s.reverse, s.tab
+		a.revealed, a.reference = s.revealed, s.tab
 	}
 	if l == a.session && a.Active != nil && a.current.Path != l.Path {
 		a.move(l, a.Active.Index)
-		a.reverse = a.Active.Reverse
 	}
 	if a.current.Path != l.Path || a.current.Index < 0 || a.current.Index >= len(l.Cards) {
 		a.move(l, a.Positions[l.Path].Index)
@@ -57,11 +66,25 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 	if l.Book > 0 {
 		a.bookID = l.Book
 	}
+	order := a.order(l)
+	at := slices.Index(order, a.current.Index)
+	if at < 0 && len(order) > 0 {
+		at = 0
+		for j, i := range order {
+			if i >= a.current.Index && !a.Prefs.Shuffle {
+				at = j
+				break
+			}
+		}
+		a.move(l, order[at])
+	}
 	w, h := c.Size()
-	wide := w >= desktopMin && l.Book > 0 && !a.focus
+	large := w >= desktopMin
+	wide := large && l.Book > 0 && !a.focus
 	i := a.current.Index
 	card := l.Cards[i]
-	if wide {
+	switch {
+	case wide:
 		ui.Row(c).Height(headerHeight).AlignItems(ui.Center).Gap(12).Children(func() {
 			if ui.ButtonBase(c).Label("返回").Gap(12).Height(actionHeight).Children(func() {
 				ui.Image(c, a.logo).Size(36, 36)
@@ -73,21 +96,24 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 			a.modules(c, l)
 			a.more(c)
 		})
-	} else if a.focus {
-		if quiet(c, "退出专注").AlignSelf(ui.End).Clicked() || a.key(c, ui.KeyEscape) {
-			a.focus = false
-		}
-	} else {
+	case a.focus:
+		ui.Row(c).Height(headerHeight).Padding(0, 8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			if iconButton(c, "退出专注", iconX, false) || a.key(c, ui.KeyEscape) {
+				a.setFocus(false)
+			}
+		})
+	default:
 		title := fullTitle(l)
 		sheet := "选择课次"
 		if l.Book == 0 {
 			sheet = ""
 		}
-		if card.Exercise != nil {
+		if card.Exercise != nil && l != a.session {
 			title = l.Title + " · " + card.Exercise.SecTitle
 		}
 		ui.Column(c).Padding(0, 8).Children(func() { a.topBar(c, title, sheet, false) })
 	}
+	a.shortcuts(c, l, i, at, order)
 	ui.Row(c).Grow(1).MinHeight(0).Gap(24).AlignItems(ui.Stretch).Justify(ui.Center).Children(func() {
 		if wide {
 			list := a.library.Books[l.Book-1].Lessons[l.Module]
@@ -100,33 +126,52 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 			})
 		}
 		center := ui.Column(c).Width(0).Grow(1).MinWidth(0)
-		if w >= desktopMin {
+		if large && !a.focus {
 			center.Padding(16, 0).MaxWidth(860)
 		}
 		center.Children(func() {
-			panel := ui.Column(c).Fill().Background(theme.Surface).Clip()
-			if w >= desktopMin {
+			panel := ui.Column(c).Fill().Background(c.Theme().Surface).Clip()
+			if large && !a.focus {
 				panel.Radius(panelRadius)
 			}
+			if len(order) == 0 {
+				panel.Center().Gap(12).Children(func() { a.nothing(c) })
+				return
+			}
+			a.swipe(panel, l, at, order)
+			shown := a.shown(l, card)
 			panel.Children(func() {
-				ui.Box(c).Height(3).WidthPercent(100 * float32(i+1) / float32(len(l.Cards))).Background(stressColor).Radius(2)
+				if !a.focus {
+					ui.Box(c).Height(3).WidthPercent(100 * float32(at+1) / float32(len(order))).Background(stressColor).Radius(2)
+				}
+				side := wide || a.focus || a.quizzing(l)
 				var refHeight float32
-				if !wide && !a.focus && a.revealed && card.Phrase != nil && h >= 580 {
+				if !side && shown && card.Phrase != nil && h >= 580 {
 					refHeight = min(240, h*0.27)
 				}
 				ui.Scroll(c.Key(l.Path + strconv.Itoa(i))).Grow(1).MinHeight(0).Children(func() {
 					height := h - headerHeight - 3 - 2*actionHeight - 44 - refHeight
-					if w >= desktopMin {
+					if large {
 						height -= 32
 					}
-					ui.Column(c).MinHeight(max(0, height)).Justify(ui.Center).Gap(12).Padding(20, gutter).Children(func() { a.question(c, card, wide) })
-					if !wide && a.revealed && !a.focus && refHeight == 0 {
+					ui.Column(c).MinHeight(max(0, height)).Justify(ui.Center).Gap(12).Padding(20, gutter).Children(func() { a.question(c, l, card, large) })
+					if !side && shown && refHeight == 0 {
 						ui.Column(c).Padding(32, 16, 16).Gap(12).Children(func() { a.references(c, l, card, false) })
 					}
 				})
 				ui.Column(c).Gap(12).Padding(8, gutter, 24).FillWidth().MaxWidth(actionWidth + 2*gutter).AlignSelf(ui.Center).Children(func() {
-					a.pager(c, l, i)
-					a.actions(c, l, i, wide)
+					switch {
+					case a.gapMode:
+						ui.Row(c).Height(actionHeight).Center().Children(func() { caption(c, "点一下要记的词") })
+						if primary(c, "挖好了").Clicked() {
+							a.gapMode = false
+						}
+					case a.quizzing(l):
+						a.quizActions(c, l, i, large)
+					default:
+						a.pager(c, l, at, order)
+						a.actions(c, l, i, large, shown)
+					}
 				})
 				if refHeight > 0 {
 					ui.Column(c).Height(refHeight).Padding(0, gutter, 12).Gap(8).Children(func() { a.references(c, l, card, true) })
@@ -134,12 +179,121 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 			})
 		})
 		if wide {
-			ui.Column(c).WidthPercent(25).Gap(8).Padding(16, 4, 16, 0).Children(func() { a.references(c, l, card, true) })
+			ui.Column(c).WidthPercent(25).Gap(8).Padding(16, 4, 16, 0).Children(func() {
+				if len(order) > 0 {
+					a.references(c, l, card, true)
+				}
+			})
 		}
 	})
 }
 
+func (a *App) setFocus(on bool) {
+	a.focus = on
+	a.focusMode = forward
+	a.revealed = false
+	a.sheetOpen = false
+}
+
+func (a *App) nothing(c *ui.Context) {
+	text := "这一课没有待复习的卡片"
+	switch {
+	case a.filter != "":
+		text = "没有找到「" + a.filter + "」"
+	case a.Prefs.Scope == scopeNew:
+		text = "这一课都学过了"
+	}
+	ui.Text(c, text).FontSize(18)
+	if quiet(c, "看本课全部").Clicked() {
+		a.clearScope()
+	}
+}
+
+func (a *App) shortcuts(c *ui.Context, l *study.Lesson, i, at int, order []int) {
+	if len(order) == 0 || a.sheetOpen {
+		return
+	}
+	card := l.Cards[i]
+	if a.gapMode {
+		if a.key(c, ui.KeyG) {
+			a.gapMode = false
+		}
+		return
+	}
+	if a.quizzing(l) {
+		return
+	}
+	switch {
+	case a.key(c, ui.KeySpace):
+		a.revealed = !a.revealed
+	case a.key(c, ui.KeyLeft):
+		a.step(l, at, order, -1)
+	case a.key(c, ui.KeyRight):
+		a.step(l, at, order, 1)
+	case a.key(c, ui.KeyM):
+		a.rate(l, i, 3)
+	case a.key(c, ui.KeyR):
+		a.rate(l, i, 1)
+	case a.key(c, ui.KeyF):
+		a.setFocus(!a.focus)
+	case a.key(c, ui.KeyS) && card.Phrase != nil:
+		a.setPrefs(func(p *prefs) { p.Tap = !p.Tap })
+	case a.key(c, ui.KeyG) && card.Phrase != nil:
+		a.gapMode = true
+	case !c.FocusTakesText() && c.Shortcut(ui.Shift, ui.KeySlash):
+		a.openSheet("快捷键")
+	case a.undo != nil && !c.FocusTakesText() && c.Shortcut(ui.Cmd, ui.KeyZ):
+		a.undoRate(l)
+	default:
+		for g := range 4 {
+			if a.key(c, ui.Key1+ui.Key(g)) {
+				a.rate(l, i, g+1)
+				return
+			}
+		}
+	}
+}
+
+// step turns the page. Past the last card it offers the next lesson.
+func (a *App) step(l *study.Lesson, at int, order []int, by int) {
+	to := at + by
+	if to < 0 {
+		return
+	}
+	if to < len(order) {
+		a.move(l, order[to])
+		return
+	}
+	if l != a.session {
+		a.openSheet("本课完成")
+	}
+}
+
+// swipe turns the page with a finger, as a mouse drag selects text.
+func (a *App) swipe(panel ui.Element, l *study.Lesson, at int, order []int) {
+	if a.sheetOpen || a.gapMode || a.quizzing(l) {
+		return
+	}
+	touches := panel.Touches()
+	if len(touches) != 1 || touches[0].Phase != ui.TouchEnded {
+		return
+	}
+	dx, dy := touches[0].X-touches[0].StartX, touches[0].Y-touches[0].StartY
+	if max(dy, -dy) >= 42 {
+		return
+	}
+	if dx < -52 {
+		a.step(l, at, order, 1)
+	} else if dx > 52 {
+		a.step(l, at, order, -1)
+	}
+}
+
 func stressed(c *ui.Context, text string) ui.Element {
+	accent := stressColor
+	if c.Theme().Dark {
+		accent = focusStress
+	}
 	var spans []ui.Span
 	start := 0
 	for i, r := range text {
@@ -153,7 +307,7 @@ func stressed(c *ui.Context, text string) ui.Element {
 		if start < i {
 			spans = append(spans, ui.Span{Text: text[start:i]})
 		}
-		spans = append(spans, ui.Span{Text: text[i:end], Color: stressColor})
+		spans = append(spans, ui.Span{Text: text[i:end], Color: accent})
 		start = end
 	}
 	if start < len(text) {
@@ -162,195 +316,313 @@ func stressed(c *ui.Context, text string) ui.Element {
 	return ui.RichText(c, spans...).Font(russian)
 }
 
-func (a *App) question(c *ui.Context, card study.Card, wide bool) {
-	word := strings.HasPrefix(card.ID, "w:")
-	vocab := word || card.Phrase != nil
-	tr := strings.HasPrefix(card.ID, "tr:")
-	front, back := card.Front, card.Back
-	if a.reverse && (vocab || tr && card.Tag != "连词成句") {
-		front, back = back, front
-	}
-	if a.cloze && !a.reverse && !a.revealed && vocab {
-		if loc := study.RussianWord.FindStringIndex(front); loc != nil {
-			front = front[:loc[0]] + "____" + front[loc[1]:] + "\n" + card.Back
-		}
-	}
-	if canSpeak && (a.revealed || !tr && !a.reverse && !a.cloze || tr && a.reverse && card.Tag != "连词成句") {
-		if iconAction(c, "朗读", iconVolume2).AlignSelf(ui.Center).Clicked() {
-			text := card.Front
-			if tr {
-				text = card.Back
-			}
-			if card.Exercise != nil && a.revealed {
-				text = card.Exercise.Full
-			}
-			speak(text, card.Audio)
-		}
-	}
-
-	size := float32(28)
-	if wide {
-		size = 40
-	}
-	if word && !a.reverse {
-		size = 44
-		if wide {
-			size = 72
-		}
-	}
-	length := utf8.RuneCountInString(front)
-	if length > 20 || tr || card.Exercise != nil {
-		size = 20
-		if wide {
-			size = 28
-		}
-	} else if length > 10 && word {
-		size = 32
-		if wide {
-			size = 48
-		}
-	}
-	if q := card.Exercise; q != nil {
-		left, right, ok := strings.Cut(front, "___")
-		if a.revealed && ok {
-			ui.RichText(c,
-				ui.Span{Text: left},
-				ui.Span{Text: back, Color: theme.Accent, Weight: 700, Underline: true},
-				ui.Span{Text: right},
-			).Font(russian).FontSize(size).TextAlign(ui.Center).LineHeight(1.5).Selectable()
-		} else {
-			ui.Text(c, front).Font(russian).FontSize(size).LineHeight(1.5).TextAlign(ui.Center).Selectable()
-		}
-		caption(c, q.HintNote)
-		caption(c, q.SecShort)
-		if a.revealed {
-			ui.Text(c, back).Font(russian).FontSize(titleSize).Bold().TextColor(theme.Accent).Selectable()
-			ui.Text(c, q.Full).Font(russian).FontSize(18).LineHeight(1.6).Selectable()
-			for _, s := range []string{q.Zh, q.Src, q.Rule} {
-				if s != "" {
-					ui.Text(c, s).Font(russian).LineHeight(1.5).Selectable()
-				}
-			}
-		}
+func (a *App) question(c *ui.Context, l *study.Lesson, card study.Card, large bool) {
+	if card.Exercise != nil {
+		a.exercise(c, l, card, large)
 		return
 	}
-	annotated := card.Phrase != nil && !a.reverse && front == card.Front && annotatedPhrase(c, card, size)
-	if !annotated {
-		stressed(c, front).FontSize(size).LineHeight(1.4).TextAlign(ui.Center).Selectable()
+	word := strings.HasPrefix(card.ID, "w:")
+	tr := strings.HasPrefix(card.ID, "tr:")
+	shown := a.shown(l, card)
+	russianFirst := a.mode(l) != flipped
+	if tr {
+		// Words to put in order are Russian already, so they only go one way.
+		russianFirst = !russianFirst && card.Tag != "连词成句"
 	}
-	if !a.reverse && !annotated {
-		if word {
-			caption(c, card.Note)
-		} else if vocab {
-			caption(c, strings.Join(card.Grammar, "      "))
+	if canSpeak && !a.gapMode && (shown || russianFirst && len(a.Gaps[card.ID]) == 0) {
+		text := card.Front
+		if tr {
+			text = card.Back
 		}
+		a.speaker(c, text, card.Audio)
 	}
-	if !a.revealed {
+	ru := func(front bool) {
+		if tr {
+			a.translation(c, card, textSize(card.Back, false, large, front), shown)
+			return
+		}
+		size := textSize(card.Front, word, large, front)
+		if card.Phrase != nil {
+			a.phrase(c, card, size, shown, a.quizzing(l)) // a quiz gives no hints
+			return
+		}
+		stressed(c, card.Front).FontSize(size).LineHeight(1.4).TextAlign(ui.Center).Selectable()
+		caption(c, card.Note)
+	}
+	zh := func(front bool) {
+		text := card.Back
+		size := float32(22)
+		if tr {
+			text = card.Front
+		}
+		if front {
+			size = textSize(text, false, large, true)
+		}
+		stressed(c, text).FontSize(size).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+	}
+	if russianFirst {
+		ru(true)
+	} else {
+		zh(true)
+	}
+	if tr && card.Tag == "连词成句" {
+		caption(c, card.Note)
+	}
+	if !shown {
 		return
 	}
 	ui.Box(c).Height(4)
-	stressed(c, back).FontSize(22).LineHeight(1.5).TextAlign(ui.Center).Selectable()
-	if a.reverse && vocab {
-		caption(c, strings.Join(card.Grammar, "      "))
+	if russianFirst {
+		zh(false)
+	} else {
+		ru(false)
 	}
-	if !word || a.reverse {
+	if !word && !(tr && card.Tag == "连词成句") {
 		caption(c, card.Note)
+	}
+	if len(card.Variants) > 0 {
+		label := "同义"
+		if tr {
+			label = "也可以说"
+		}
+		ui.Column(c).AlignItems(ui.Center).Gap(4).Padding(8, 0, 0).Children(func() {
+			ui.Text(c, label).FontSize(captionSize).TextColor(c.Theme().TextMuted)
+			for _, v := range card.Variants {
+				stressed(c, v).FontSize(17).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+			}
+		})
 	}
 }
 
-func annotatedPhrase(c *ui.Context, card study.Card, size float32) bool {
-	words := strings.Fields(card.Front)
-	if len(words) != len(card.Grammar) || len(words) > 5 || strings.TrimSpace(strings.Join(card.Grammar, "")) == "" {
-		return false
+// textSize keeps short words large and long sentences readable.
+func textSize(text string, word, large, front bool) float32 {
+	n := utf8.RuneCountInString(study.Plain(text))
+	size := float32(28)
+	switch {
+	case word && n <= 10:
+		size = 44
+	case word:
+		size = 32
+	case n > 32:
+		size = 20
+	case n > 20:
+		size = 24
 	}
-	ui.Row(c).Wrap().Justify(ui.Center).Gap(16).Children(func() {
-		for i, word := range words {
-			ui.Column(c).AlignItems(ui.Center).Gap(8).MaxWidthPercent(100).Children(func() {
-				stressed(c, word).FontSize(size).LineHeight(1.4).Selectable()
-				var spans []ui.Span
-				for _, tag := range strings.Split(card.Grammar[i], " · ") {
-					span := ui.Span{Text: tag + " "}
-					if strings.HasSuffix(tag, "格") {
-						span.Color = theme.Accent
-						span.Weight = 600
-					}
-					spans = append(spans, span)
-				}
-				ui.RichText(c, spans...).TextColor(theme.TextMuted).FontSize(captionSize).TextAlign(ui.Center)
-			})
+	if large {
+		size *= 1.4
+	}
+	if !front {
+		size = max(20, size*0.8)
+	}
+	return float32(int(size))
+}
+
+// translation underlines the words the exercise asks for once the answer is out.
+func (a *App) translation(c *ui.Context, card study.Card, size float32, shown bool) {
+	if left, right, ok := strings.Cut(card.Back, card.Key); ok && card.Key != "" && shown {
+		ui.RichText(c, ui.Span{Text: left}, ui.Span{Text: card.Key, Underline: true, DecorationColor: c.Theme().Accent, UnderlineOffset: 5}, ui.Span{Text: right}).
+			Font(russian).FontSize(size).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+		return
+	}
+	stressed(c, card.Back).FontSize(size).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+}
+
+func (a *App) exercise(c *ui.Context, l *study.Lesson, card study.Card, large bool) {
+	q := card.Exercise
+	text := q.Full
+	if text == "" {
+		text = card.Back
+	}
+	if canSpeak && a.revealed {
+		a.speaker(c, text, card.Audio)
+	}
+	size := textSize(card.Front, false, large, true)
+	left, right, blank := strings.Cut(card.Front, "___")
+	cue := ""
+	if q.Cue != "" && !strings.Contains(card.Front, q.Cue) {
+		cue = "（" + q.Cue + "）"
+	}
+	spans := []ui.Span{{Text: card.Front}}
+	if blank && a.revealed {
+		spans = []ui.Span{{Text: left}, {Text: card.Back, Color: c.Theme().Accent, Weight: 700, Underline: true}, {Text: right}}
+	}
+	ui.RichText(c, spans...).Font(russian).FontSize(size).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+	if cue != "" {
+		ui.Text(c, cue).Font(russian).FontSize(max(16, size*0.7)).LineHeight(1.5).TextAlign(ui.Center).TextColor(c.Theme().TextMuted).Selectable()
+	}
+	if a.mode(l) == flipped {
+		ui.Text(c, q.Zh).FontSize(bodySize).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+	}
+	caption(c, q.HintNote)
+	if !a.revealed {
+		return
+	}
+	line := func(text string) ui.Element {
+		return ui.Text(c, text).Font(russian).LineHeight(1.6).Selectable()
+	}
+	ui.Column(c).Gap(12).FillWidth().MaxWidth(actionWidth).AlignSelf(ui.Center).Padding(8, 0, 0).Children(func() {
+		if !blank {
+			line(card.Back).FontSize(titleSize).Bold().TextColor(c.Theme().Accent)
+			line(q.Full).FontSize(18)
+		}
+		if a.mode(l) != flipped && q.Zh != "" {
+			line(q.Zh).FontSize(bodySize)
+		}
+		if q.Rule != "" {
+			line(q.Rule).FontSize(15)
+		}
+		if q.Note != "" {
+			line(q.Note).FontSize(15).TextColor(c.Theme().TextMuted)
+		}
+		if q.Trap != "" {
+			ui.RichText(c, ui.Span{Text: "易错  ", Color: c.Theme().Accent, Weight: 600}, ui.Span{Text: q.Trap}).Font(russian).FontSize(15).LineHeight(1.6).Selectable()
+		}
+		if q.Src != "" && q.Src != q.Note {
+			line(q.Src).FontSize(captionSize).TextColor(c.Theme().TextMuted)
 		}
 	})
-	return true
+}
+
+// speaker reads the text aloud, and stays lit while it does.
+func (a *App) speaker(c *ui.Context, text, audio string) {
+	b := ui.ButtonBase(c.Key("speak "+text)).Label("朗读").KeepFocus().Size(actionHeight, actionHeight).AlignSelf(ui.Center)
+	if b.Children(func() {
+		icon := ui.Icon(c, iconVolume2).Size(18, 18)
+		if a.speaking == text {
+			icon.TextColor(c.Theme().Accent)
+		}
+	}).Clicked() {
+		a.speak(text, audio)
+	}
+}
+
+func (a *App) speak(text, audio string) {
+	a.speaking = text
+	speak(study.Plain(text), audio, func() {
+		if a.speaking == text {
+			a.speaking = ""
+		}
+	}, a.Window)
 }
 
 func caption(c *ui.Context, s string) {
 	if strings.TrimSpace(s) != "" {
-		ui.Text(c, s).Font(russian).FontSize(mutedSize).TextColor(theme.TextMuted).LineHeight(1.5).TextAlign(ui.Center).Selectable()
+		ui.Text(c, s).Font(russian).FontSize(mutedSize).TextColor(c.Theme().TextMuted).LineHeight(1.5).TextAlign(ui.Center).Selectable()
 	}
 }
 
-func (a *App) pager(c *ui.Context, l *study.Lesson, i int) {
-	ui.Row(c).Height(actionHeight).Gap(8).Center().Children(func() {
-		if iconButton(c, "上一页", iconArrowLeft, i == 0) || i > 0 && a.key(c, ui.KeyLeft) {
-			a.move(l, i-1)
-		}
-		ui.Textf(c, "%d / %d", i+1, len(l.Cards)).TextColor(theme.TextMuted)
-		if l == a.session && a.quiz {
-			return
-		}
-		if i+1 < len(l.Cards) {
-			if iconButton(c, "下一页", iconArrowRight, false) || a.key(c, ui.KeyRight) {
-				a.move(l, i+1)
+func (a *App) pager(c *ui.Context, l *study.Lesson, at int, order []int) {
+	ui.Row(c).Height(actionHeight).AlignItems(ui.Center).Children(func() {
+		ui.Box(c).Width(72)
+		ui.Row(c).Grow(1).Gap(4).Center().Children(func() {
+			if iconButton(c, "上一页", iconArrowLeft, at == 0) {
+				a.step(l, at, order, -1)
 			}
-		} else if quiet(c, "完成").Clicked() {
-			if l == a.session {
+			a.counter(c, l, at, order)
+			if at+1 < len(order) || l != a.session {
+				if iconButton(c, "下一页", iconArrowRight, false) {
+					a.step(l, at, order, 1)
+				}
+			} else if quiet(c, "完成").Clicked() {
 				h := a.history
 				h.Active = nil
 				h.Last = position{}
-				if !a.persist(h) {
-					return
+				if a.persist(h) {
+					a.back()
 				}
 			}
-			a.back()
-		}
+		})
+		ui.Row(c).Width(72).Justify(ui.End).Children(func() {
+			if a.undo != nil && a.undo.path == l.Path && quiet(c, "撤销").Clicked() {
+				a.undoRate(l)
+			}
+		})
 	})
 }
 
-func (a *App) actions(c *ui.Context, l *study.Lesson, i int, wide bool) {
-	if !a.revealed {
-		if primary(c, "显示答案").Clicked() || a.key(c, ui.KeySpace) {
+// counter turns into a field when tapped, to jump to a card by its number.
+func (a *App) counter(c *ui.Context, l *study.Lesson, at int, order []int) {
+	if !a.jumping {
+		label := strconv.Itoa(at+1) + " / " + strconv.Itoa(len(order))
+		if ui.ButtonBase(c).Label(label).Height(actionHeight).Padding(0, 12).Tooltip("跳到第几张").Children(func() {
+			ui.Text(c, label).TextColor(c.Theme().TextMuted)
+		}).Clicked() {
+			a.jumping = true
+			a.jump = ""
+		}
+		return
+	}
+	field := plain(ui.TextInput(c, &a.jump)).Label("跳到第几张").Placeholder(strconv.Itoa(at + 1)).Keyboard(ui.KeyboardNumber).AutoFocus().Width(72).Height(actionHeight)
+	if field.Submitted() || field.FocusLeft() {
+		a.jumping = false
+		if n, err := strconv.Atoi(strings.TrimSpace(a.jump)); err == nil {
+			a.move(l, order[max(0, min(n, len(order))-1)])
+		}
+	}
+}
+
+func (a *App) actions(c *ui.Context, l *study.Lesson, i int, large, shown bool) {
+	if !shown {
+		if primary(c, "显示答案").Clicked() {
 			a.revealed = true
 		}
 		return
 	}
 	ui.Row(c).Gap(8).Children(func() {
 		for j, label := range []string{"忘了", "模糊", "记得", "轻松"} {
-			if ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).Grow(1).Width(0).Background(fill).Radius(radius).Gap(8).Children(func() {
-				t := ui.Text(c, label).FontWeight(500)
-				if a.Progress[l.Cards[i].ID].Grade == j+1 {
-					t.TextColor(theme.Accent)
-				}
-				if wide {
-					ui.Text(c, strconv.Itoa(j+1)).FontSize(11).TextColor(theme.TextMuted)
-				}
-			}).Clicked() || a.key(c, ui.Key1+ui.Key(j)) {
-				if err := a.grade(l, i, j+1); err != nil {
-					a.message = "评分未保存 · " + err.Error()
-					return
-				}
-				a.message = ""
-				if l == a.session && a.quiz {
-					a.answers[l.Cards[i].ID] = j + 1
-				}
-				if i+1 < len(l.Cards) {
-					a.move(l, i+1)
-				} else if l == a.session && a.quiz {
-					a.router.Replace("/score")
-				} else {
-					a.back()
-				}
+			key := ""
+			if large {
+				key = strconv.Itoa(j + 1)
+			}
+			if choice(c, label, key, a.Progress[l.Cards[i].ID].Grade == j+1) {
+				a.rate(l, i, j+1)
 				return
 			}
+		}
+	})
+}
+
+func choice(c *ui.Context, label, key string, on bool) bool {
+	return ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).Grow(1).Width(0).Background(soft(c)).Radius(radius).Gap(8).Children(func() {
+		t := ui.Text(c, label).FontWeight(500)
+		if on {
+			t.TextColor(c.Theme().Accent)
+		}
+		if key != "" {
+			ui.Text(c, key).FontSize(11).TextColor(c.Theme().TextMuted)
+		}
+	}).Clicked()
+}
+
+func (a *App) quizActions(c *ui.Context, l *study.Lesson, i int, large bool) {
+	right, wrong, skipped := a.tally()
+	score := "答对 " + strconv.Itoa(right) + " · 答错 " + strconv.Itoa(wrong)
+	if skipped > 0 {
+		score += " · 跳过 " + strconv.Itoa(skipped)
+	}
+	ui.Row(c).Height(actionHeight).Gap(12).Center().Children(func() {
+		ui.Text(c, strconv.Itoa(i+1)+" / "+strconv.Itoa(len(l.Cards)))
+		if right+wrong+skipped > 0 {
+			ui.Text(c, score).TextColor(theme.TextMuted)
+		}
+	})
+	keys := []string{"", ""}
+	if large {
+		keys = []string{"1", "2"}
+	}
+	ui.Row(c).Gap(8).Children(func() {
+		if !a.revealed {
+			if choice(c, "跳过", "", false) {
+				a.answer(l, i, quizSkipped)
+			} else if primary(c, "显示答案").Width(0).Grow(2).Clicked() || a.key(c, ui.KeySpace) || a.key(c, ui.KeyEnter) {
+				a.revealed = true
+			}
+			return
+		}
+		if choice(c, "不记得", keys[0], false) || a.key(c, ui.Key1) {
+			a.answer(l, i, quizWrong)
+		} else if choice(c, "记得", keys[1], false) || a.key(c, ui.Key2) {
+			a.answer(l, i, quizRight)
 		}
 	})
 }

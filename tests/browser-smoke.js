@@ -63,7 +63,7 @@ function watch(target, label) {
   const check = (name, ok, detail) => results.push((ok ? 'PASS ' : 'FAIL ') + name + (!ok && detail ? ' — ' + detail : ''));
 
   try {
-    const reader = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const reader = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const app = await reader.newPage();
     watch(app, 'MyGo');
     await app.addInitScript(() => {
@@ -145,6 +145,42 @@ function watch(target, label) {
     await app.mouse.click(166, 94);
     const backup = JSON.parse(fs.readFileSync(await (await exported).path(), 'utf8'));
     check('备份包含自建卡组和练习记录', backup.version === 2 && backup.decks.length === 2 && backup.progress['p:да\x01是'].g === 4);
+    // The page ways of working that a canvas has to do by itself.
+    await ready('index.html?deck=lesson1');
+    await rendered();
+    const start = (await state()).last.Index;
+    const touch = await reader.newCDPSession(app);
+    const finger = (type, x) => touch.send('Input.dispatchTouchEvent', {type, touchPoints: x === null ? [] : [{x, y: 300}]});
+    await finger('touchStart', 320);
+    for (const x of [260, 200, 120]) await finger('touchMove', x);
+    await finger('touchEnd', null);
+    check('手指左滑翻到下一张', await poll(async () => (await state()).last.Index === start + 1, 3000));
+    await app.keyboard.press('Space');
+    await rendered();
+    await app.keyboard.press('3');
+    const graded = await poll(async () => (await state()).last.Index === start + 2, 3000);
+    await app.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    check('评分后可以撤销', graded && await poll(async () => (await state()).last.Index === start + 1, 3000));
+    await app.keyboard.press('Space');
+    await app.keyboard.press('g');
+    await rendered();
+    await app.mouse.click(130, 385);
+    await rendered();
+    check('挖空记在本机', await poll(async () => Object.keys((await state()).gaps || {}).length === 1, 3000), JSON.stringify((await state()).gaps));
+    await app.keyboard.press('Escape');
+    await rendered();
+    await app.mouse.click(360, 30);
+    await rendered();
+    await app.keyboard.press('Escape');
+    await rendered();
+    await app.keyboard.press('Space');
+    await rendered();
+    await app.keyboard.press('ArrowRight');
+    check('关掉菜单后空格仍是揭答', await poll(async () => (await state()).last.Index === start + 2, 3000));
+    await ready('index.html#/unit');
+    await app.evaluate(() => { window.printed = ''; window.yakaPrint = html => { window.printed = html; }; });
+    await app.mouse.click(346, 82);
+    check('整课可以打印', await poll(() => app.evaluate(() => window.printed.includes('<table>') && window.printed.includes('长发')), 3000));
     const movie = app.waitForResponse(res => res.url().includes('/film/intro-tall.mp4') && res.ok());
     await ready('brand.html');
     await movie;

@@ -53,15 +53,15 @@ func TestStudyAndResume(t *testing.T) {
 		t.Fatal(view.Texts())
 	}
 	click("更多")
-	if !view.HasText("显示答案") || !view.HasText("挖空") {
+	if !view.HasText("显示答案") || !view.HasText("随机") {
 		t.Fatal(view.Texts())
 	}
 	view.Key(0, ui.KeyRight)
-	if !view.HasText("挖空") {
+	if !view.HasText("随机") {
 		t.Fatal("right dismissed panel", view.Texts())
 	}
 	view.Key(0, ui.KeyEscape)
-	if view.HasText("挖空") || !view.HasText("1 / 7") {
+	if view.HasText("随机") || !view.HasText("1 / 7") {
 		t.Fatal(view.Texts())
 	}
 	if view.HasText("妈妈") {
@@ -86,7 +86,7 @@ func TestStudyAndResume(t *testing.T) {
 	if left.X >= center.X || center.X+center.W > right.X {
 		t.Fatal(left, center, right)
 	}
-	click("显示答案", "变形表")
+	click("显示答案", "变形")
 	click("首页", "大学俄语 3", "语法", "显示答案")
 	if !view.HasText("Виктория Манеева") {
 		t.Fatal(view.Texts())
@@ -96,7 +96,7 @@ func TestStudyAndResume(t *testing.T) {
 		t.Fatal(view.Texts())
 	}
 	click("返回", "返回", "返回", "更多", "学习计划", "学习计划")
-	if !view.HasText("顺序") {
+	if !view.HasText("按课") {
 		t.Fatal(view.Texts())
 	}
 	click("关闭", "返回", "更多", "查出处")
@@ -144,27 +144,27 @@ func TestImportPracticeAndRestore(t *testing.T) {
 	}
 	launch()
 	click("更多", "导入与备份")
-	view.ClickAt(90, 120)
+	view.ClickAt(90, 176)
 	view.Type("旅途")
-	view.ClickAt(60, 215)
+	view.ClickAt(60, 300)
 	view.Type("п[о]езд\t火车\t名词/阳性\nбил[е]т\t车票")
 	click("预览")
 	if !view.HasText("по́езд") {
 		t.Fatal(view.Texts())
 	}
-	click("保存卡组")
+	click("保存 · 2 张")
 	if len(a.Decks) != 1 {
 		t.Fatal(view.Texts())
 	}
 	id := a.Decks[0].ID
 	u, _ := url.Parse("index.html?deck=" + id + "&card=2&mode=zh&reveal=1")
-	if a.bookmark(u) != study.DeckPath(id) || a.Last.Index != 1 || !a.reverse || !a.revealed {
+	if a.bookmark(u) != study.DeckPath(id) || a.Last.Index != 1 || a.mode(a.library.ByPath[study.DeckPath(id)]) != flipped || !a.revealed {
 		t.Fatal(a.Last)
 	}
 	a.practice.units = map[string]bool{id: true}
 	a.router.Push("/quiz")
 	view.Frame()
-	click("开始 · 2 张", "显示答案", "忘了")
+	click("开始 · 2 张", "显示答案", "不记得")
 	launch()
 	click("继续学习")
 	if !view.HasText("2 / 2") {
@@ -187,7 +187,7 @@ func TestImportPracticeAndRestore(t *testing.T) {
 		t.Fatal(err, a.message)
 	}
 	launch()
-	if len(a.Progress) != 2 || a.session == nil || len(a.session.Cards) != 1 || a.session.Cards[0].Back == "" {
+	if len(a.Progress) != 1 || a.session == nil || len(a.session.Cards) != 1 || a.session.Cards[0].Back == "" {
 		t.Fatal(a.history)
 	}
 	for _, bad := range []string{"bad row", "{\"format\":\"yaka-backup\",\"version\":9}", "[]"} {

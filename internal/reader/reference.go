@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
@@ -30,8 +31,8 @@ func (a *App) reading(c *ui.Context, l *study.Lesson) {
 	ui.Scroll(c.Key(item.ID)).Grow(1).Gap(16).Padding(8, 0, 32).Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, item.Front).Font(russian).FontSize(titleSize).Bold().Grow(1).MinWidth(0)
-			if canSpeak && iconButton(c, "朗读", iconVolume2, false) {
-				speak(item.Back, item.Audio)
+			if canSpeak {
+				a.speaker(c, item.Back, item.Audio)
 			}
 		})
 		for _, line := range strings.Split(item.Back, "\n") {
@@ -79,11 +80,11 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 	labels := []string{"原文出处", "词形原型", "本课词组"}
 	switch {
 	case strings.HasPrefix(card.ID, "w:"):
-		labels = []string{"例句", "变形表", "本课单词"}
+		labels = []string{"例句", "变形", "本课单词"}
 	case card.Exercise != nil:
 		labels = []string{"语法要点", "本课题目"}
 	case strings.HasPrefix(card.ID, "tr:"):
-		labels = []string{"参考译法", "本课题目"}
+		labels = []string{"题目来源", "本课题目"}
 	}
 	if l == a.session {
 		labels = labels[:len(labels)-1]
@@ -91,9 +92,9 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 	if a.reference >= len(labels) {
 		a.reference = 0
 	}
-	ui.Row(c).Height(actionHeight).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Height(actionHeight).Gap(16).AlignItems(ui.Center).Children(func() {
 		for j, label := range labels {
-			btn := ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).Padding(0, 4).Shrink(1)
+			btn := ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).Shrink(1)
 			if btn.Children(func() {
 				t := ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(theme.TextMuted)
 				if a.reference == j {
@@ -104,22 +105,31 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 			}
 		}
 	})
-	if !a.revealed {
+	if !a.shown(l, card) {
 		return
 	}
 	name := labels[a.reference]
+	now := time.Now().UnixMilli()
 	content := func() {
 		switch name {
 		case "本课单词", "本课题目", "本课词组":
 			for i, item := range l.Cards {
 				if ui.ButtonBase(c.Key(strconv.Itoa(i))).Label(item.Front).Column().AlignItems(ui.Start).MinHeight(actionHeight).Gap(4).Children(func() {
-					t := ui.Text(c, item.Front).Font(russian).FontSize(bodySize)
-					if i == a.current.Index {
-						t.TextColor(theme.Accent)
-					}
+					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+						if rec := a.Progress[item.ID]; rec.Grade > 0 {
+							dot := ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(theme.TextMuted)
+							if due(rec, now) {
+								dot.Background(theme.Accent)
+							}
+						}
+						t := ui.Text(c, item.Front).Font(russian).FontSize(bodySize).MinWidth(0)
+						if i == a.current.Index {
+							t.TextColor(theme.Accent)
+						}
+					})
 					ui.Text(c, item.Back).Font(russian).TextColor(theme.TextMuted)
 				}).Clicked() {
-					a.move(l, i)
+					a.show(l, i)
 				}
 			}
 		case "语法要点":
@@ -129,30 +139,47 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 			for _, p := range q.Points {
 				ui.Text(c, p).Font(russian).LineHeight(1.6).Selectable()
 			}
-		case "变形表":
+		case "变形":
 			if len(card.Forms) == 0 {
 				ui.Text(c, "本词没有变形表").TextColor(theme.TextMuted)
 			}
-			for _, line := range card.Forms {
-				ui.Text(c, strings.Join(line, "    ")).Font(russian).FontSize(bodySize).Selectable()
+			for i, t := range card.Forms {
+				paradigm(c.Key(i), t)
+			}
+			if card.Infinitive != "" {
+				formRow(c, "原形", card.Infinitive)
 			}
 		case "例句":
 			if len(card.Examples) == 0 {
 				ui.Text(c, "本词暂无例句").TextColor(theme.TextMuted)
 			}
-			for _, ex := range card.Examples {
-				a.highlight(c, card.Front, ex)
+			for i, ex := range card.Examples {
+				ru, zh, _ := strings.Cut(ex, "\n")
+				ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
+					ui.Row(c).AlignItems(ui.Start).Children(func() {
+						ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, ru) })
+						if canSpeak {
+							a.speaker(c, ru, "")
+						}
+					})
+					if zh != "" {
+						ui.Text(c, zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
+					}
+				})
 			}
 		case "原文出处":
 			if len(card.Sources) == 0 {
 				ui.Text(c, "暂无原文出处").TextColor(theme.TextMuted)
 			}
 			a.citations(c, card, true)
-		case "参考译法":
-			stressed(c, card.Back).FontSize(18).Selectable()
-			a.details(c, card)
+		case "题目来源":
+			for _, d := range card.Detail {
+				if d[1] != "" {
+					formRow(c, d[0], d[1])
+				}
+			}
 		default:
-			a.details(c, card)
+			a.lemmas(c, card)
 		}
 	}
 	if wide {
@@ -162,25 +189,119 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 	}
 }
 
-func (a *App) highlight(c *ui.Context, term, text string) {
+func (a *App) highlight(c *ui.Context, term, text string) ui.Element {
+	return a.marked(c, term, text).Selectable()
+}
+
+// marked colors the words of term in text. Inside a button it must not take the press.
+func (a *App) marked(c *ui.Context, term, text string) ui.Element {
 	words := study.RussianWord.FindAllString(study.Normalize(term), -1)
+	// Marking every и or в would hide the words that matter.
+	if slices.ContainsFunc(words, func(w string) bool { return len([]rune(w)) > 2 }) {
+		words = slices.DeleteFunc(words, func(w string) bool { return len([]rune(w)) <= 2 })
+	}
 	var parts []ui.Span
 	start := 0
 	for _, loc := range study.RussianWord.FindAllStringIndex(text, -1) {
 		word := study.Normalize(text[loc[0]:loc[1]])
-		match := slices.Contains(words, word)
-		for _, root := range a.library.Lemmas[word] {
-			if slices.ContainsFunc(words, func(w string) bool { return w == root || slices.Contains(a.library.Lemmas[w], root) }) {
-				match = true
-				break
-			}
-		}
-		if !match {
+		if !slices.ContainsFunc(words, func(w string) bool { return a.library.SameWord(w, word) }) {
 			continue
 		}
 		parts = append(parts, ui.Span{Text: text[start:loc[0]]}, ui.Span{Text: text[loc[0]:loc[1]], Background: mark, Weight: 600})
 		start = loc[1]
 	}
 	parts = append(parts, ui.Span{Text: text[start:]})
-	ui.RichText(c, parts...).Font(russian).FontSize(bodySize).LineHeight(1.65).Selectable()
+	return ui.RichText(c, parts...).Font(russian).FontSize(bodySize).LineHeight(1.65)
+}
+
+func formRow(c *ui.Context, label, value string) {
+	ui.Row(c).Gap(12).Children(func() {
+		ui.Text(c, label).Width(52).Shrink(0).LineHeight(1.6).FontSize(captionSize).TextColor(theme.TextMuted)
+		ui.Text(c, value).Font(russian).FontSize(bodySize).LineHeight(1.4).Grow(1).Width(0).Selectable()
+	})
+}
+
+// paradigm lays a table out by rows. Four genders side by side would not fit the
+// reference column, so each value carries its own short label there.
+func paradigm(c *ui.Context, t study.FormTable) {
+	ui.Column(c).Gap(4).Padding(0, 0, 8).Children(func() {
+		wide := len(t.Head) > 3
+		if !wide && len(t.Head) > 2 {
+			ui.Row(c).Gap(12).Children(func() {
+				ui.Text(c, t.Head[0]).Width(52).Shrink(0).FontSize(captionSize)
+				for _, h := range t.Head[1:] {
+					ui.Text(c, h).Grow(1).Width(0).FontSize(captionSize).TextColor(theme.TextMuted)
+				}
+			})
+		}
+		for _, r := range t.Rows {
+			if len(r) == 0 {
+				continue
+			}
+			ui.Row(c).Gap(12).MinHeight(28).Children(func() {
+				ui.Text(c, r[0]).Width(52).Shrink(0).LineHeight(1.8).FontSize(captionSize).TextColor(theme.TextMuted)
+				if !wide {
+					for _, v := range r[1:] {
+						stressed(c, v).FontSize(bodySize).LineHeight(1.4).Grow(1).Width(0).Selectable()
+					}
+					return
+				}
+				ui.Row(c).Wrap().GapX(12).GapY(4).Grow(1).Width(0).Children(func() {
+					for j, v := range r[1:] {
+						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
+							if j+1 < len(t.Head) {
+								name, _ := strings.CutSuffix(t.Head[j+1], "性")
+								ui.Text(c, strings.TrimSuffix(name, "数")).FontSize(captionSize).TextColor(theme.TextMuted)
+							}
+							stressed(c, v).FontSize(bodySize).LineHeight(1.4).Selectable()
+						})
+					}
+				})
+			})
+		}
+	})
+}
+
+var posNames = map[string]string{"NOUN": "名词", "ADJ": "形容词", "VERB": "动词", "PRON": "代词", "NUM": "数词", "PROPN": "专有名词", "DET": "限定词"}
+
+// lemmas lists the dictionary form of each word that changes, and both aspects of a verb.
+func (a *App) lemmas(c *ui.Context, card study.Card) {
+	seen := map[string]bool{}
+	for i, t := range tokens(card) {
+		word := strings.Trim(study.Normalize(t.text), ".,!?;:«»\"()—–")
+		entries := a.library.Usage[word]
+		if len(entries) == 0 || seen[word] {
+			continue
+		}
+		seen[word] = true
+		e := entries[0]
+		for _, other := range entries {
+			if name := posNames[other.Pos]; name != "" && strings.HasPrefix(t.kind, name) {
+				e = other
+				break
+			}
+		}
+		ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 12).Children(func() {
+			ui.Row(c).Wrap().GapX(8).AlignItems(ui.Center).Children(func() {
+				if word != study.Normalize(e.Lemma) {
+					ui.Text(c, word+" →").Font(russian).FontSize(bodySize).TextColor(theme.TextMuted)
+				}
+				stressed(c, e.Lemma).FontSize(18).Selectable()
+				ui.Text(c, posNames[e.Pos]).FontSize(captionSize).TextColor(theme.TextMuted)
+			})
+			if e.Zh != "" {
+				ui.Text(c, e.Zh).LineHeight(1.5).Selectable()
+			}
+			if e.Pos == "VERB" && e.Partner != "" {
+				label := "完成体"
+				if e.Aspect == "pf" {
+					label = "未完成体"
+				}
+				formRow(c, label, e.Partner)
+			}
+		})
+	}
+	if len(seen) == 0 {
+		ui.Text(c, "没有会变形的词").TextColor(theme.TextMuted)
+	}
 }

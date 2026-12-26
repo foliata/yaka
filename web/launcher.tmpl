@@ -10,15 +10,44 @@
 <style>
 html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,sans-serif}
 #loading {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px}
+#update {position:fixed;z-index:9;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;border-radius:12px;background:#302926;color:#fff;font-size:14px;white-space:nowrap}
+#update[hidden] {display:none}
+#update button {height:44px;padding:0 12px;border:0;background:none;color:inherit;font:inherit}
+#update button:first-of-type {font-weight:600}
 </style>
 </head>
 <body>
 <div id="mygo"></div>
 <div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
 <script src="wasm_exec.js?v={{.}}"></script>
 <script src="tango-audio.js?v={{.}}"></script>
 <script>
-if ('serviceWorker' in navigator && !window.Capacitor) navigator.serviceWorker.register('./sw.js');
+if ('serviceWorker' in navigator && !window.Capacitor) {
+  const known = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js');
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (known) document.getElementById('update').hidden = false;
+  }, {once: true});
+}
+addEventListener('beforeinstallprompt', event => { event.preventDefault(); window.yakaInstall = event; });
+addEventListener('appinstalled', () => { window.yakaInstall = null; });
+// A recording that does not start within a few seconds gives way to the browser's voice.
+let waiting = 0;
+addEventListener('tangoaudio', event => { if (event.detail.state === 'playing') clearTimeout(waiting); });
+window.yakaSpeak = (audio, text) => {
+  clearTimeout(waiting);
+  tangoSpeak(audio, text, 'ru-RU');
+  if (audio) waiting = setTimeout(() => tangoSpeak('', text, 'ru-RU'), 4500);
+};
+window.yakaFetch = address => fetch(address, {cache: 'no-store'}).then(res => res.ok ? res.text() : '');
+window.yakaPrint = html => {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
+  frame.srcdoc = html;
+  frame.onload = () => { frame.contentWindow.onafterprint = () => frame.remove(); frame.contentWindow.print(); };
+  document.body.append(frame);
+};
 (async () => {
   const loading = document.getElementById('loading');
   try {

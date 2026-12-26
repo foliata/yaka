@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -15,7 +16,9 @@ type Card struct {
 	ID, Front, Back, Note, Audio string
 	Examples                     []string
 	Exercise                     *Exercise
-	Forms                        [][]string
+	Forms                        []FormTable
+	Infinitive, Key              string
+	Detail                       [][2]string
 	SearchText, Tag              string
 	Grammar                      []string
 	Sources                      []Source
@@ -23,8 +26,15 @@ type Card struct {
 	Phrase                       *Phrase
 }
 
+// FormTable is one block of a word's paradigm. Its first column names the row.
+type FormTable struct {
+	Head []string
+	Rows [][]string
+}
+
 type Exercise struct {
 	Full, Zh, Rule, HintNote, Src, SecShort, SecTitle string
+	Cue, Note, Trap                                   string
 	Sec                                               int
 	Concept                                           string
 	Points                                            []string
@@ -35,6 +45,12 @@ type Lesson struct {
 	Path, Title, Module, DeckID string
 	Book                        int
 	Cards                       []Card
+}
+
+// Number is the lesson's place in its book.
+func (l *Lesson) Number() int {
+	n, _ := strconv.Atoi(l.Path[strings.LastIndexByte(l.Path, '/')+1:])
+	return n
 }
 
 type Book struct {
@@ -50,6 +66,7 @@ type Library struct {
 	Sources  map[string][]Source
 	Usage    map[string][]Usage
 	Lemmas   map[string][]string
+	Glosses  map[string][]Gloss // Chinese terms of a passage, with the Russian they stand for
 	Current  string
 	Versions []Version
 }
@@ -109,6 +126,10 @@ func Load(files fs.FS) (*Library, error) {
 		if err := loadBook(files, i, add); err != nil {
 			return nil, err
 		}
+		// The words come in the order they were collected, not by lesson.
+		for _, list := range book.Lessons {
+			slices.SortFunc(list, func(x, y *Lesson) int { return x.Number() - y.Number() })
+		}
 	}
 	return lib, lib.loadIndex(files)
 }
@@ -123,17 +144,18 @@ type table struct {
 	H []string
 	R [][]string
 	P *table
+	I string
 }
 
-func (t table) rows() [][]string {
-	if len(t.R) == 0 {
-		return nil
+func (t table) forms() []FormTable {
+	var out []FormTable
+	if len(t.R) > 0 {
+		out = append(out, FormTable{t.H, t.R})
 	}
-	rows := append([][]string{t.H}, t.R...)
 	if t.P != nil {
-		rows = append(rows, t.P.rows()...)
+		out = append(out, t.P.forms()...)
 	}
-	return rows
+	return out
 }
 
 type addCard func(module string, lesson int, card Card)
@@ -189,7 +211,7 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 				lines = append(lines, examples[id])
 			}
 		}
-		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Examples: lines, Forms: forms[w.ID].rows(), Audio: w.Audio})
+		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Examples: lines, Forms: forms[w.ID].forms(), Infinitive: forms[w.ID].I, Audio: w.Audio})
 	}
 	return nil
 }
@@ -257,18 +279,30 @@ func loadPhrases(files fs.FS, book int, add addCard) error {
 func loadTranslations(files fs.FS, add addCard) error {
 	var tr struct {
 		Items []struct {
-			ID, Ru, Zh, ZhFull, SrcNote, Type string
-			Variants                          []struct{ From, To string }
-			L                                 int
+			ID, Ru, Zh, ZhFull, Type, Part string
+			Ex                             any
+			Us1, Us2                       int
+			Variants                       []struct{ From, To string }
+			L                              int
 		}
 	}
 	if err := read(files, "translations-b3-data", "RU_TRANSLATIONS_B3", &tr); err != nil {
 		return err
 	}
 	for _, t := range tr.Items {
-		card := Card{ID: "tr:" + t.ID, Front: t.Zh, Back: accent(t.Ru), Note: strings.TrimSpace(t.ZhFull + "\n" + t.SrcNote)}
+		card := Card{ID: "tr:" + t.ID, Front: t.Zh, Back: accent(t.Ru), Note: t.ZhFull}
+		kind := "翻译"
 		if t.Type == "order" {
-			card.Tag = "连词成句"
+			kind = "连词成句"
+			card.Tag = kind
+		}
+		source := fmt.Sprintf("《大学俄语 3》第 %d 课", t.L)
+		if ex := fmt.Sprint(t.Ex); t.Ex != nil && ex != "" {
+			source += " · 练习 " + ex
+		}
+		card.Detail = [][2]string{{"题型", kind}, {"类别", t.Part}, {"来源", source}}
+		if ru := []rune(t.Ru); t.Us1 >= 0 && t.Us1 < t.Us2 && t.Us2 <= len(ru) {
+			card.Key = accent(string(ru[t.Us1:t.Us2]))
 		}
 		for _, v := range t.Variants {
 			if v.From != "" && v.To != "" {

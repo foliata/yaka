@@ -2,6 +2,7 @@ package reader
 
 import (
 	"fmt"
+	"html"
 	"regexp"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ type searchState struct {
 	query, filter, key string
 	matches            []hit
 	scope              int
+	open               string // the source whose whole text is out
 }
 
 func (a *App) results(c *ui.Context, path string) {
@@ -29,10 +31,13 @@ func (a *App) results(c *ui.Context, path string) {
 	review := path == "/review" || path == "/mistakes"
 	q := ""
 	if !review {
-		ui.SearchField(c, &s.query).Placeholder("输入俄语或中文").Height(actionHeight)
+		field := plain(ui.SearchField(c, &s.query)).Placeholder("输入俄语或中文").Height(actionHeight)
+		if a.platform < 2 { // a phone would open its keyboard over the results
+			field.AutoFocus()
+		}
 		q = study.Normalize(s.query)
 		if path == "/search" {
-			ui.Segmented(c, &s.scope, "全部", "单词", "词组", "课文").FillEqually()
+			segments(c, &s.scope, "全部", "单词", "词组", "课文", "语法")
 		}
 		if q == "" {
 			return
@@ -45,21 +50,26 @@ func (a *App) results(c *ui.Context, path string) {
 		s.matches = nil
 		seen := map[string]bool{}
 		for _, l := range a.library.Lessons {
-			if path == "/search" && s.scope != 0 && l.Module != []string{"", "words", "phrases", "texts"}[s.scope] {
+			if path == "/search" && s.scope != 0 && l.Module != []string{"", "words", "phrases", "texts", "grammar"}[s.scope] {
 				continue
 			}
 			for i, card := range l.Cards {
 				if review {
 					rec := a.Progress[card.ID]
-					if seen[card.ID] || rec.Grade == 0 || path == "/review" && rec.Due > now || path == "/mistakes" && rec.Grade > 2 {
+					if seen[card.ID] || rec.Grade == 0 || path == "/review" && !due(rec, now) || path == "/mistakes" && rec.Grade > 2 {
 						continue
 					}
 				} else {
-					if path == "/sources" && len(card.Sources) == 0 && l.Module != "texts" {
+					if path == "/sources" && (len(card.Sources) == 0 || l.Module == "texts") {
 						continue
 					}
 					if !a.library.Matches(card, q) {
 						continue
+					}
+					if l.Module == "texts" && !strings.Contains(study.Normalize(card.Front), q) {
+						if sentence, _ := a.library.Snippet(card, q); sentence == "" {
+							continue
+						}
 					}
 				}
 				if review {
@@ -77,22 +87,43 @@ func (a *App) results(c *ui.Context, path string) {
 		ui.Text(c, msg)
 		return
 	}
+	if !review {
+		ui.Textf(c, "找到 %d 处", len(s.matches)).FontSize(captionSize).TextColor(theme.TextMuted)
+	}
 	ui.List(c.Key(key), nil, len(s.matches), func(i int) {
 		h := s.matches[i]
 		l := h.lesson
 		card := l.Cards[h.index]
-		if ui.ButtonBase(c).Column().AlignItems(ui.Start).Label(card.Front).Padding(gutter).Gap(8).Children(func() {
-			ui.Text(c, card.Front).Font(russian).FontSize(18)
-			if l.Module != "texts" {
-				ui.Text(c, card.Back).SingleLine()
+		if path == "/sources" {
+			a.sourceResult(c, h, card, q)
+			return
+		}
+		if ui.ButtonBase(c).Column().AlignItems(ui.Start).Label(card.Front).Padding(12, 4).Gap(4).Children(func() {
+			place := lessonName(l) + " · " + l.Title
+			if l.Module == "texts" {
+				ui.Text(c, place+" · "+card.Front).Font(russian).FontSize(captionSize).TextColor(theme.TextMuted)
+				if sentence, term := a.library.Snippet(card, q); sentence != "" {
+					a.marked(c, term, sentence)
+				}
+				return
 			}
-			ui.Text(c, lessonName(l)+" · "+l.Title).TextColor(theme.TextMuted)
-			if path == "/sources" {
-				a.citations(c, card, false)
+			front := study.Plain(card.Front)
+			if card.Exercise != nil && card.Exercise.Full != "" {
+				front = study.Plain(card.Exercise.Full)
 			}
+			if review {
+				stressed(c, card.Front).FontSize(18)
+			} else {
+				a.marked(c, q, front).FontSize(18)
+			}
+			back := card.Back
+			if card.Exercise != nil {
+				back = card.Exercise.Zh
+			}
+			ui.Text(c, back).SingleLine()
+			ui.Text(c, place).FontSize(captionSize).TextColor(theme.TextMuted)
 		}).Clicked() {
 			a.start(l, h.index)
-			a.revealed = path == "/sources"
 		}
 	}).Grow(1)
 	if review && primary(c, fmt.Sprintf("开始复习 · %d 张", len(s.matches))).Clicked() {
@@ -100,7 +131,7 @@ func (a *App) results(c *ui.Context, path string) {
 		for _, h := range s.matches {
 			cards = append(cards, h.lesson.Cards[h.index])
 		}
-		a.run(cards, titles[path], false, false)
+		a.run(cards, titles[path], false, a.Prefs.Mode == flipped)
 	}
 }
 
@@ -124,14 +155,14 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 		if !links {
 			continue
 		}
-		if source.TextKey != "" && quiet(key, "阅读原文").AlignSelf(ui.Start).Clicked() {
+		if source.TextKey != "" && link(key, "阅读原文") {
 			for _, l := range a.library.Lessons {
 				if l.Module != "texts" {
 					continue
 				}
 				for j, p := range l.Cards {
 					if p.ID == source.TextKey {
-						a.source = &returnCard{a.current, a.revealed, a.reverse, a.reference}
+						a.source = &returnCard{a.current, a.revealed, a.reference}
 						a.move(l, j)
 						a.router.Push(l.Path)
 						return
@@ -139,56 +170,161 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 				}
 			}
 		}
-		if pdfPath.MatchString(source.PDF) && quiet(key, "教材 PDF · 第 "+source.Page+" 页").Clicked() {
-			page, _ := strconv.Atoi(fmt.Sprint(source.PDFPage))
-			openExternal(fmt.Sprintf("https://foliata.github.io/yaka/%s#page=%d", source.PDF, max(1, page)))
+		if pdfPath.MatchString(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页") {
+			openPDF(source)
 		}
 	}
 }
 
-func (a *App) details(c *ui.Context, card study.Card) {
-	for _, v := range card.Variants {
-		ui.Text(c, v).Font(russian).FontSize(17).Selectable()
+// sourceResult shows where a phrase comes from, with the whole passage a tap away.
+func (a *App) sourceResult(c *ui.Context, h hit, card study.Card, q string) {
+	ui.Column(c).AlignItems(ui.Start).Padding(12, 4).Gap(4).Children(func() {
+		if ui.ButtonBase(c).Column().AlignItems(ui.Start).Label(card.Front).Gap(4).Children(func() {
+			a.marked(c, q, study.Plain(card.Front)).FontSize(20)
+			ui.Text(c, card.Back)
+		}).Clicked() {
+			a.start(h.lesson, h.index)
+			a.revealed = true
+		}
+		for i, source := range card.Sources {
+			key := c.Key(strconv.Itoa(i))
+			quote := source.Quote
+			if quote == "" {
+				quote = source.Text
+			}
+			if quote != "" {
+				a.highlight(key, card.Front, quote)
+			}
+			id := card.ID + strconv.Itoa(i)
+			full := a.passage(source.TextKey)
+			ui.Row(c.Key("place " + strconv.Itoa(i))).Wrap().GapX(16).AlignItems(ui.Center).Children(func() {
+				place := strings.Trim(source.Unit+" · "+source.Number, " ·")
+				if pdfPath.MatchString(source.PDF) {
+					if link(c, place+"，原书第 "+source.Page+" 页") {
+						openPDF(source)
+					}
+				} else {
+					ui.Text(c, place).FontSize(captionSize).TextColor(theme.TextMuted)
+				}
+				if full != "" {
+					label := "看全文"
+					if a.search.open == id {
+						label = "收起"
+					}
+					if link(c, label) {
+						if a.search.open == id {
+							a.search.open = ""
+						} else {
+							a.search.open = id
+						}
+					}
+				}
+			})
+			if a.search.open == id {
+				a.highlight(c.Key("full "+strconv.Itoa(i)), card.Front, full)
+			}
+		}
+	})
+}
+
+func link(c *ui.Context, label string) bool {
+	return ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).AlignSelf(ui.Start).Children(func() {
+		ui.Text(c, label).FontSize(mutedSize).TextColor(theme.TextMuted)
+	}).Clicked()
+}
+
+func (a *App) passage(id string) string {
+	if id == "" {
+		return ""
 	}
-	if strings.HasPrefix(card.ID, "p:") {
-		for i, w := range study.RussianWord.FindAllString(card.Front, -1) {
-			info := ""
-			if i < len(card.Grammar) {
-				info = card.Grammar[i]
-			}
-			for _, u := range a.library.Usage[study.Normalize(w)] {
-				info += "   " + strings.TrimSpace(u.Lemma+"  "+u.Zh+"  "+u.Partner)
-			}
-			if info != "" {
-				ui.Text(c, w+"   "+info).Font(russian).FontSize(16).LineHeight(1.5).Selectable()
+	for _, b := range a.library.Books {
+		for _, l := range b.Lessons["texts"] {
+			for _, p := range l.Cards {
+				if p.ID == id {
+					return p.Back
+				}
 			}
 		}
 	}
+	return ""
+}
+
+func openPDF(source study.Source) {
+	page, _ := strconv.Atoi(fmt.Sprint(source.PDFPage))
+	openExternal(fmt.Sprintf("https://foliata.github.io/yaka/%s#page=%d", source.PDF, max(1, page)))
 }
 
 func (a *App) unit(c *ui.Context) {
 	l := a.lesson(a.current.Path)
-	a.header(c, "本课全部")
 	if l == nil {
+		a.header(c, "整课浏览")
 		ui.Text(c, "请先选择一课。")
 		return
 	}
-	ui.SearchField(c, &a.search.filter).Placeholder("筛选本课").Height(actionHeight)
+	sheet := "选择课次"
+	if l.Book == 0 {
+		sheet = ""
+	}
+	a.topBar(c, fullTitle(l), sheet, false)
 	q := study.Normalize(a.search.filter)
-	ui.Scroll(c.Key(q)).Grow(1).Gap(16).Children(func() {
-		for i, card := range l.Cards {
-			if q != "" && !a.library.Matches(card, q) {
-				continue
-			}
-			if ui.ButtonBase(c.Key(strconv.Itoa(i))).Column().AlignItems(ui.Start).Gap(8).Padding(12).Children(func() {
-				ui.Text(c, card.Front).Font(russian).FontSize(20)
-				ui.Text(c, card.Back).Font(russian).FontSize(17).LineHeight(1.5)
-			}).Clicked() {
-				a.start(l, i)
-			}
+	var found []int
+	for i, card := range l.Cards {
+		if q == "" || a.library.Matches(card, q) {
+			found = append(found, i)
+		}
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+		plain(ui.SearchField(c, &a.search.filter)).Placeholder("在本课里找").Height(actionHeight).Grow(1).MinWidth(0)
+		if quiet(c, "打印").Clicked() {
+			printPage(sheetHTML(l, found))
 		}
 	})
-	if primary(c, "背这一课").Clicked() {
+	ui.List(c.Key(l.Path+q), nil, len(found), func(n int) {
+		i := found[n]
+		card := l.Cards[i]
+		if ui.ButtonBase(c).Label(study.Plain(card.Front)).AlignItems(ui.Start).Gap(12).Padding(12, 4).Children(func() {
+			ui.Text(c, strconv.Itoa(i+1)).Width(24).Shrink(0).LineHeight(2).FontSize(captionSize).TextColor(theme.TextMuted)
+			ui.Column(c).Grow(1).Width(0).AlignItems(ui.Start).Gap(4).Children(func() {
+				list := tokens(card)
+				if card.Phrase != nil && len(list) <= phraseWords && len(card.Grammar) > 0 {
+					ui.Row(c).Wrap().GapX(16).GapY(4).Children(func() {
+						for _, t := range list {
+							ui.Column(c).Children(func() {
+								stressed(c, t.text).FontSize(20).LineHeight(1.4)
+								ui.RichText(c, ui.Span{Text: t.kind + " "}, ui.Span{Text: strings.Split(t.ending, " · ")[0], Color: theme.Accent}).FontSize(captionSize).TextColor(theme.TextMuted)
+							})
+						}
+					})
+				} else {
+					stressed(c, card.Front).FontSize(20).LineHeight(1.4)
+				}
+				ui.Text(c, card.Back).Font(russian).FontSize(bodySize).LineHeight(1.5)
+				if card.Phrase != nil && card.Note != "" {
+					ui.Text(c, card.Note).Font(russian).FontSize(captionSize).LineHeight(1.5).TextColor(theme.TextMuted)
+				}
+			})
+		}).Clicked() {
+			a.start(l, i)
+		}
+	}).Grow(1)
+	if primary(c, "背这一课").FillWidth().MaxWidth(actionWidth).AlignSelf(ui.Center).Clicked() {
 		a.start(l, 0)
 	}
+}
+
+// sheetHTML is a lesson as a page for the printer.
+func sheetHTML(l *study.Lesson, cards []int) string {
+	var b strings.Builder
+	b.WriteString(`<!doctype html><meta charset="utf-8"><title>Yaka</title><style>body{font:11pt/1.5 Literata,Georgia,serif;margin:0}h1{font-size:15pt}table{width:100%;border-collapse:collapse}td{padding:4pt 8pt 4pt 0;vertical-align:top}tr{break-inside:avoid}td:first-child{width:18pt;color:#777}td:nth-child(2){width:48%;font-size:13pt}small{color:#666}</style><h1>`)
+	b.WriteString(html.EscapeString(lessonName(l) + " · " + fullTitle(l)))
+	b.WriteString("</h1><table>")
+	for _, i := range cards {
+		card := l.Cards[i]
+		fmt.Fprintf(&b, "<tr><td>%d<td>%s<td>%s", i+1, html.EscapeString(card.Front), html.EscapeString(card.Back))
+		if card.Phrase != nil && card.Note != "" {
+			b.WriteString("<br><small>" + html.EscapeString(card.Note) + "</small>")
+		}
+	}
+	b.WriteString("</table>")
+	return b.String()
 }
