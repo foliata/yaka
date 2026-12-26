@@ -32,7 +32,7 @@ func (a *App) showSheet(c *ui.Context, l *study.Lesson) {
 	w, h := c.Size()
 	ui.DialogBase(c, &a.sheetOpen, func(back, panel ui.Element) {
 		back.Background(shade).Justify(ui.End)
-		height := min(h-64, float32(720))
+		height := min(h-64, float32(800))
 		switch a.sheet {
 		case "切换课本":
 			height = min(height, 264)
