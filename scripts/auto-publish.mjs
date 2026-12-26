@@ -94,14 +94,8 @@ for (const step of ['scripts/build-version-data.js', 'build', 'tests/check-site.
 
 // 2) 桌面版 + 安装包
 try {
-  run('cmd', ['/c', 'app-desktop\\build.cmd'], { stdio: 'ignore' });
-  log('  桌面版构建 ok');
-} catch (err) {
-  out({ status: 'app-build-failed', error: String(err.stderr || err.message).slice(-400) }, 3);
-}
-try {
-  run(process.execPath, ['app-desktop/installer/build-installer.mjs']);
-  log('  安装包 ok');
+  run('go', ['tool', 'mygo', 'build', '-platform', 'windows/amd64']);
+  log('  MyGo 安装包 ok');
 } catch (err) {
   out({ status: 'installer-build-failed', error: String(err.stderr || err.message).slice(-400) }, 3);
 }
@@ -129,8 +123,8 @@ for (let i = 0; i < 20; i++) {
 log('  线上版本：' + (live.includes('"current": "' + local + '"') ? local + ' 已生效' : '还没生效（继续）'));
 
 // 5) Release（已存在就跳过）
-const setup = path.join(ROOT, 'app-desktop', 'dist', 'Yaka-Setup-' + local + '.exe');
-const setupStable = path.join(ROOT, 'app-desktop', 'dist', 'Yaka-Setup.exe');
+const setup = path.join(ROOT, 'build', 'windows-amd64', 'yaka-setup-' + local + '-amd64.exe');
+const setupStable = path.join(ROOT, 'build', 'windows-amd64', 'Yaka-Setup.exe');
 try {
   run(process.execPath, ['-e', "require('fs').copyFileSync(process.argv[1], process.argv[2])", setup, setupStable]);
 } catch (err) { log('  固定名副本失败：' + err.message); }
@@ -142,7 +136,7 @@ try {
   try {
     run('gh', ['release', 'create', 'v' + local, '--repo', REPO,
       '--title', 'Yaka Beta v' + local,
-      '--notes', '自动发布：Beta v' + local + '（详见 changelog.html）',
+      '--notes', '自动发布：Beta v' + local + '（详见应用内更新记录）',
       setup, setupStable]);
     log('  Release v' + local + ' 已创建');
   } catch (err2) {

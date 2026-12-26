@@ -5,28 +5,41 @@ import (
 	"fmt"
 	"io/fs"
 	"strconv"
-	"strings"
 
-	"time"
-
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
 )
 
 type App struct {
-	library                  *study.Library
-	router                   *ui.Router
-	logo                     *ui.Bitmap
-	covers                   [3]*ui.Bitmap
-	progress                 map[string]record
-	last                     position
-	query, message           string
+	library *study.Library
+	router  *ui.Router
+	logo    *ui.Bitmap
+	covers  [3]*ui.Bitmap
+	history
+	base                     *study.Library
+	saved                    []byte
+	current                  position
+	readOnly                 bool
+	Window                   *mygo.Window
+	Film                     func(string) (*ui.VideoPlayer, error)
+	brand                    cinema
+	session                  *study.Lesson
+	quiz                     bool
+	answers                  map[string]int
+	practice                 practiceOptions
+	editor                   editor
+	search                   searchState
+	previousRoute, message   string
+	focus, cloze             bool
+	lessonFilter             int
+	lessonShuffle            bool
+	platform                 int
 	revealed, reverse, forms bool
 }
 
 func New(lib *study.Library, assets fs.FS) (*App, error) {
-	a := &App{library: lib, router: ui.NewRouter("/")}
-	a.router.Transition = ui.TransitionNone
+	a := &App{library: lib}
 	font, err := fs.ReadFile(assets, "data/fonts/literata-cyrillic.ttf")
 	if err != nil {
 		return nil, err
@@ -49,15 +62,18 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 			return nil, err
 		}
 	}
-	if err := readJSON(progressKey, &a.progress); err != nil {
-		a.message = "无法读取本机进度，请检查存储设置。"
+	a.base = lib
+	a.history.defaults()
+	if err := a.loadHistory(); err != nil {
+		a.readOnly = true
+		a.message = "无法读取本机记录，已暂停写入。"
 	}
-	if a.progress == nil {
-		a.progress = map[string]record{}
-	}
-	if readJSON(positionKey, &a.last) != nil || lib.ByPath[a.last.Path] == nil {
-		a.last = classicPosition(lib)
-	}
+	a.resume()
+	a.practice.init(a)
+	a.platform = device()
+	a.router = ui.NewRouter(a.initialRoute())
+	a.router.Transition = ui.TransitionNone
+	a.brand.assets = assets
 	return a, nil
 }
 
@@ -69,17 +85,40 @@ func (a *App) View(c *ui.Context) {
 				ui.Text(c, a.message).TextColor(theme.Accent)
 			}
 			a.router.View(c, func(r *ui.Route) {
-				if l := a.library.ByPath[a.router.Path()]; l != nil {
+				path := a.router.Path()
+				if path != a.previousRoute {
+					if a.previousRoute == "/about" {
+						a.brand.close()
+					}
+					a.previousRoute = path
+				}
+				if l := a.lesson(path); l != nil {
 					a.study(c, l)
 					return
 				}
 				switch {
 				case r.Match("/tools"):
 					a.tools(c)
-				case r.Match("/search"):
-					a.results(c, false)
-				case r.Match("/review"):
-					a.results(c, true)
+				case r.Match("/search"), r.Match("/sources"), r.Match("/review"), r.Match("/mistakes"):
+					a.results(c, path)
+				case r.Match("/quiz"), r.Match("/plan"):
+					a.planner(c, path == "/quiz")
+				case r.Match("/score"):
+					a.score(c)
+				case r.Match("/decks"):
+					a.decks(c)
+				case r.Match("/import"):
+					a.importView(c)
+				case r.Match("/unit"):
+					a.unit(c)
+				case r.Match("/about"):
+					a.about(c)
+				case r.Match("/download"):
+					a.download(c)
+				case r.Match("/changelog"):
+					a.changelog(c)
+				case r.Match("/settings"):
+					a.settings(c)
 				case r.Match("/book/{id}/{module}"), r.Match("/book/{id}"):
 					id, _ := strconv.Atoi(r.Param("id"))
 					if id < 1 || id > 3 {
@@ -135,11 +174,14 @@ func (a *App) home(c *ui.Context) {
 	a.header(c, "Yaka")
 	width, _ := c.Size()
 	ui.Scroll(c).Grow(1).Padding(12, 0).Gap(16).Children(func() {
-		l := a.library.ByPath[a.last.Path]
+		l := a.lesson(a.Last.Path)
 		if l != nil {
 			ui.Text(c, "继续学习").FontSize(22).Bold()
-			if row(c, a.library.Books[l.Book-1].Title+" · "+study.Names[l.Module], l.Title) {
-				a.start(l, a.last.Index)
+			if row(c, lessonName(l), l.Title) {
+				a.start(l, a.Last.Index)
+				if l == a.session && a.Active != nil {
+					a.reverse = a.Active.Reverse
+				}
 			}
 		}
 		ui.Text(c, "选择课本").FontSize(22).Bold()
@@ -149,7 +191,7 @@ func (a *App) home(c *ui.Context) {
 				if width >= 680 {
 					card = card.Grow(1).Width(0).Column().Padding(0, 0, 16)
 				} else {
-					card = card.Padding(12)
+					card = card.Padding(12).Justify(ui.Start)
 				}
 				if card.Children(func() {
 					cover := ui.Image(c, a.covers[i]).Fit(ui.Cover)
@@ -158,7 +200,7 @@ func (a *App) home(c *ui.Context) {
 					} else {
 						cover.Size(96, 72).Radius(radius)
 					}
-					ui.Column(c).Gap(6).Children(func() {
+					ui.Column(c).Gap(8).Children(func() {
 						ui.Text(c, b.Title).FontSize(18).Bold()
 						n := 0
 						for _, lesson := range b.Lessons["words"] {
@@ -179,8 +221,14 @@ func (a *App) home(c *ui.Context) {
 		if row(c, "查词与课文", "") {
 			a.router.Push("/search")
 		}
+		if row(c, "学习计划", "") {
+			a.router.Push("/plan")
+		}
 		if row(c, "今日复习", "") {
 			a.router.Push("/review")
+		}
+		if quiet(c, "关于 Yaka").Clicked() {
+			a.router.Push("/about")
 		}
 	})
 }
@@ -205,7 +253,7 @@ func (a *App) book(c *ui.Context, id int, module string) {
 		for _, l := range lessons {
 			seen := 0
 			for _, item := range l.Cards {
-				if a.progress[item.ID].Grade > 0 {
+				if a.Progress[item.ID].Grade > 0 {
 					seen++
 				}
 			}
@@ -220,76 +268,69 @@ func (a *App) book(c *ui.Context, id int, module string) {
 	})
 }
 
+func lessonName(l *study.Lesson) string {
+	if l.Path == "/session" {
+		return "继续练习"
+	}
+	if l.Book == 0 {
+		return "我的卡组"
+	}
+	return fmt.Sprintf("大学俄语 %d · %s", l.Book, study.Names[l.Module])
+}
+
+func (a *App) lesson(path string) *study.Lesson {
+	if path == "/session" {
+		return a.session
+	}
+	return a.library.ByPath[path]
+}
+
 func (a *App) tools(c *ui.Context) {
 	a.header(c, "更多")
 	ui.Scroll(c).Grow(1).Gap(8).Children(func() {
-		if row(c, "选择课本", "") {
-			a.router.Push("/")
+		if l := a.lesson(a.current.Path); l != nil {
+			if row(c, "本课全部", l.Title) {
+				a.search.filter = ""
+				a.router.Push("/unit")
+			}
+			if l.Module != "texts" && l != a.session {
+				a.lessonOptions(c, l)
+			}
+			if l.Module == "phrases" || l.Module == "words" {
+				ui.Row(c).Gap(16).Children(func() {
+					if ui.Checkbox(c, &a.reverse, "汉译俄").Changed() {
+						a.revealed = false
+					}
+					if ui.Checkbox(c, &a.cloze, "挖空").Changed() {
+						a.revealed = false
+					}
+					ui.Checkbox(c, &a.focus, "专注")
+				})
+			}
 		}
-		if row(c, "查词与课文", "") {
-			a.router.Push("/search")
-		}
-		if row(c, "今日复习", "") {
-			a.router.Push("/review")
-		}
-		links := []struct{ title, page string }{
-			{"学习计划", "plan.html"},
-			{"查出处", "sources.html"},
-			{"经典版与导入备份", "home.html?pick=1"},
-			{"下载应用", "download.html"},
-			{"关于 Yaka", "brand.html"},
-		}
-		for _, link := range links {
-			if row(c, link.title, "网页") {
-				openPage(link.page)
+		for _, link := range [][2]string{{"选择课本", "/"},
+			{"查词与课文", "/search"},
+			{"今日复习", "/review"},
+			{"学习计划", "/plan"},
+			{"查出处", "/sources"},
+			{"随机抽查", "/quiz"},
+			{"错题本", "/mistakes"},
+			{"我的卡组", "/decks"},
+			{"导入与备份", "/import"},
+			{"启动设置", "/settings"},
+			{"下载应用", "/download"},
+			{"更新记录", "/changelog"},
+			{"关于 Yaka", "/about"}} {
+			if row(c, link[0], "") {
+				if link[1] == "/import" && a.editor.editID != "" {
+					a.editor = editor{}
+				}
+				a.router.Push(link[1])
 			}
 		}
 	})
 }
 
-func (a *App) results(c *ui.Context, review bool) {
-	if review {
-		a.header(c, "今日复习")
-	} else {
-		a.header(c, "查词与课文")
-		ui.SearchField(c, &a.query).Placeholder("输入俄语或中文").Height(actionHeight)
-	}
-	q := study.Normalize(a.query)
-	if !review && q == "" {
-		return
-	}
-	now := time.Now().UnixMilli()
-	ui.Scroll(c.Key(q)).Grow(1).Gap(8).Children(func() {
-		count := 0
-		for _, l := range a.library.Lessons {
-			for i, item := range l.Cards {
-				if review {
-					rec := a.progress[item.ID]
-					if rec.Grade == 0 || rec.Due > now {
-						continue
-					}
-				} else if !strings.Contains(item.SearchText, q) {
-					continue
-				}
-				if count == 80 {
-					if !review {
-						ui.Text(c, "已显示前 80 条，可输入更完整的词句。")
-					}
-					return
-				}
-				detail := fmt.Sprintf("第 %d 册 · %s · %s", l.Book, l.Title, study.Names[l.Module])
-				if row(c.Key(l.Path+"/"+strconv.Itoa(i)), item.Front, detail) {
-					a.start(l, i)
-				}
-				count++
-			}
-		}
-		if count == 0 {
-			if review {
-				ui.Text(c, "今天的复习已完成。")
-			} else {
-				ui.Text(c, "没有找到匹配的词句。")
-			}
-		}
-	})
+func primary(c *ui.Context, label string) ui.Element {
+	return ui.PrimaryButton(c, label).Height(actionHeight).Radius(radius)
 }

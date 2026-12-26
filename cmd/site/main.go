@@ -1,7 +1,8 @@
-// Command site assembles the MyGo browser build and the classic deep links.
+// Command site assembles the MyGo browser build and its offline launcher.
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -42,33 +43,25 @@ func build() error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	for _, src := range []string{"web/public", "web/styles", "web/scripts", "data", "download", "sources"} {
+	for _, src := range []string{"web/public", "sources"} {
 		dest := stage
-		if !strings.HasPrefix(src, "web/") {
+		if src == "sources" {
 			dest = filepath.Join(stage, src)
 		}
 		if err = os.CopyFS(dest, os.DirFS(src)); err != nil {
 			return err
 		}
 	}
-	shared, err := template.ParseFiles("web/shared.tmpl")
-	if err != nil {
-		return err
-	}
-	pages, err := shared.ParseGlob("web/pages/*.gohtml")
-	if err != nil {
-		return err
-	}
-	for _, page := range pages.Templates() {
-		if !strings.HasSuffix(page.Name(), ".gohtml") {
-			continue
-		}
-		name := strings.TrimSuffix(page.Name(), ".gohtml") + ".html"
-		var html strings.Builder
-		if err = page.Execute(&html, pkg); err != nil {
+	for _, src := range []string{"data/versions.js", "data/fonts/OFL.txt"} {
+		dest := filepath.Join(stage, src)
+		if err = os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 			return err
 		}
-		if err = os.WriteFile(filepath.Join(stage, name), []byte(html.String()), 0644); err != nil {
+		b, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(dest, b, 0644); err != nil {
 			return err
 		}
 	}
@@ -85,12 +78,33 @@ func build() error {
 	if err = os.WriteFile(filepath.Join(stage, "wasm_exec.js"), loader, 0644); err != nil {
 		return err
 	}
-	for _, script := range []string{"build-single.js", "build-update-manifest.js"} {
-		cmd := exec.Command("node", filepath.Join("scripts", script))
-		cmd.Env = append(os.Environ(), "YAKA_SITE="+stage)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if err = cmd.Run(); err != nil {
+	hash := sha256.New()
+	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/public/sw.js", "web/public/tango-audio.js", "web/public/manifest.webmanifest"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
 			return err
+		}
+		hash.Write(data)
+	}
+	revision := fmt.Sprintf("%x", hash.Sum(nil)[:10])
+	for _, src := range []string{"web/launcher.tmpl", "web/public/sw.js"} {
+		t, err := template.ParseFiles(src)
+		if err != nil {
+			return err
+		}
+		var out strings.Builder
+		if err = t.Execute(&out, revision); err != nil {
+			return err
+		}
+		names := []string{"sw.js"}
+		if src == "web/launcher.tmpl" {
+			// Old bookmarks boot the same binary. Go translates their paths and query parameters.
+			names = strings.Fields("index.html home.html learn.html book.html hub.html modules.html unit.html words.html grammar.html translations.html texts.html plan.html sources.html brand.html download.html changelog.html single.html")
+		}
+		for _, name := range names {
+			if err = os.WriteFile(filepath.Join(stage, name), []byte(out.String()), 0644); err != nil {
+				return err
+			}
 		}
 	}
 	previous := stage + "-old"

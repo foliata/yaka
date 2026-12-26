@@ -18,22 +18,16 @@ const BRANCH = 'main';
 const message = process.argv[2] || 'release: update';
 const dry = process.argv.includes('--dry');
 
-// 只发布「网站本体 + 桌面壳源码」；设计稿、OCR 中间产物、构建产物都不进仓库
+// 只发布「应用源码和发布资源」；设计稿、OCR 中间产物、构建产物都不进仓库
 const TOP_FILE = /^[^/]+\.(html|css|js|json|webmanifest|ico|svg|md|go|mod|sum)$/i;
 const TOP_SKIP = /^(preview-|account-demo|version-popup-demo|俄汉记忆卡-单文件版|Yaka-单文件版)/i;
 // 构建/检查脚本本来就在仓库里（CI 要用），不能跳过
 const TOP_SKIP_FILE = /^(sweep)/i;
-const ALLOW_DIRS = ['.agents', 'web', 'cmd', 'internal', 'scenes', 'data', 'sources', 'tests', 'scripts', 'docs', '.github', 'app-desktop', 'mac', 'download'];
+const ALLOW_DIRS = ['.agents', 'web', 'cmd', 'internal', 'scenes', 'data', 'sources', 'tests', 'scripts', 'docs', '.github'];
 // drafts/ 是本地草稿，不发布（例如还没上线的新首页）
 const SKIP_PATHS = [
-  /^app-desktop\/dist\//,
-  /^app-desktop\/tmp/,
   /\.WebView2/,
-  /^app-desktop\/installer\/payload\.zip$/,
   /\.lnk$/,
-  /^mac\/www\//,
-  /^mac\/node_modules\//,
-  /^mac\/dist\//,
   /^data\/window\.txt$/,
   /^package-lock\.json$/,
   /\.log$/

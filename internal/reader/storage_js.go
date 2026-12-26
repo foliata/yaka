@@ -1,11 +1,10 @@
 package reader
 
 import (
-	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"syscall/js"
-	"time"
 )
 
 // A browser can deny storage or run out of quota. Surface the failure to the learner.
@@ -19,8 +18,8 @@ func load(key string) (data []byte, err error) {
 	defer browserError(&err)
 	storage := js.Global().Get("localStorage")
 	value := storage.Call("getItem", key)
-	if value.IsNull() && key == progressKey {
-		for _, old := range []string{"ru-zh-cards-unified-progress-v1", "ru-zh-unified-progress-v1"} {
+	if value.IsNull() && strings.HasPrefix(key, "yaka-") {
+		for _, old := range []string{"ru-zh-cards-" + key[5:], "ru-zh-" + key[5:]} {
 			value = storage.Call("getItem", old)
 			if !value.IsNull() {
 				break
@@ -39,64 +38,78 @@ func save(key string, data []byte) (err error) {
 	return nil
 }
 
-func openPage(page string) { js.Global().Get("location").Call("assign", page) }
-
-func speak(text, url string) {
-	button := js.Global().Get("document").Call("createElement", "button")
-	button.Call("setAttribute", "data-audio", url)
-	js.Global().Call("ruSpeak", text, button)
-}
+func openExternal(link string) { js.Global().Call("open", link, "_blank", "noopener") }
 
 const canSpeak = true
 
-// The classic planner still reads the two pre-unification maps. Keep the
-// phrase entry in sync, or opening a classic deck would remove its grade.
-func saveGrade(id string, rec record, all map[string]json.RawMessage) error {
-	if !strings.HasPrefix(id, "p:") {
-		return writeJSON(progressKey, all)
+func speak(text, audio string) { js.Global().Call("tangoSpeak", audio, text, "ru-RU") }
+func initialURL() *url.URL {
+	u, err := url.Parse(js.Global().Get("location").Get("href").String())
+	if err != nil {
+		return &url.URL{}
 	}
-	const oldProgress = "yaka-progress-v0.2"
-	const oldSchedule = "yaka-schedule-v0.3"
-	key := strings.TrimPrefix(id, "p:")
-	progress := map[string]string{}
-	schedule := map[string]json.RawMessage{}
-	if err := readJSON(oldProgress, &progress); err != nil {
-		return err
+	return u
+}
+
+func canonicalURL(path string) { js.Global().Get("history").Call("replaceState", nil, "", "./#"+path) }
+func saveData() bool {
+	connection := js.Global().Get("navigator").Get("connection")
+	return connection.Truthy() && connection.Get("saveData").Truthy()
+}
+
+func device() int {
+	ua := js.Global().Get("navigator").Get("userAgent").String()
+	switch {
+	case strings.Contains(ua, "Android"):
+		return 2
+	case strings.Contains(ua, "Windows"):
+		return 1
+	case strings.Contains(ua, "Macintosh"):
+		return 0
 	}
-	if err := readJSON(oldSchedule, &schedule); err != nil {
-		return err
-	}
-	if progress == nil || schedule == nil {
-		return fmt.Errorf("invalid phrase history")
-	}
-	beforeProgress, _ := json.Marshal(progress)
-	beforeSchedule, _ := json.Marshal(schedule)
-	var previous struct{ Lapses int }
-	if item := schedule[key]; item != nil {
-		if err := json.Unmarshal(item, &previous); err != nil {
-			return err
+	return 3
+}
+
+func (a *App) openFile() {
+	input := js.Global().Get("document").Call("createElement", "input")
+	input.Set("type", "file")
+	input.Set("accept", ".json,.txt,.tsv")
+	var choose js.Func
+	choose = js.FuncOf(func(this js.Value, args []js.Value) any {
+		defer choose.Release()
+		files := input.Get("files")
+		if files.Length() == 0 {
+			return nil
 		}
-	}
-	progress[key] = "mastered"
-	if rec.Grade < 3 {
-		progress[key] = "review"
-		previous.Lapses++
-	}
-	schedule[key], _ = json.Marshal(map[string]any{
-		"due":      time.UnixMilli(rec.Due).Format(time.DateOnly),
-		"interval": max(1, (rec.Due-rec.Last)/86400000), "lapses": previous.Lapses,
+		reader := js.Global().Get("FileReader").New()
+		var done js.Func
+		done = js.FuncOf(func(js.Value, []js.Value) any {
+			defer done.Release()
+			a.Window.Update(func() {
+				if reader.Get("error").Truthy() {
+					a.editor.status = "读取文件失败。"
+				} else {
+					a.editor = editor{text: reader.Get("result").String()}
+				}
+			})
+			return nil
+		})
+		reader.Set("onloadend", done)
+		reader.Call("readAsText", files.Index(0))
+		return nil
 	})
-	if err := writeJSON(oldProgress, progress); err != nil {
-		return err
-	}
-	if err := writeJSON(oldSchedule, schedule); err != nil {
-		save(oldProgress, beforeProgress)
-		return err
-	}
-	if err := writeJSON(progressKey, all); err != nil {
-		save(oldSchedule, beforeSchedule)
-		save(oldProgress, beforeProgress)
-		return err
-	}
-	return nil
+	input.Set("onchange", choose)
+	input.Set("oncancel", choose)
+	input.Call("click")
+}
+
+func (a *App) exportFile(data []byte) {
+	blob := js.Global().Get("Blob").New([]any{string(data)}, map[string]any{"type": "application/json"})
+	urls := js.Global().Get("URL")
+	href := urls.Call("createObjectURL", blob)
+	link := js.Global().Get("document").Call("createElement", "a")
+	link.Set("href", href)
+	link.Set("download", "yaka-backup.json")
+	link.Call("click")
+	urls.Call("revokeObjectURL", href)
 }

@@ -12,6 +12,7 @@ import (
 )
 
 //go:embed data/words-*.js data/word-forms.js data/grammar-*.js data/translations-*.js data/texts-*.js data/extra-texts.js data/sources.js data/*lesson*.js data/deck.js
+//go:embed data/lemmas.js data/text-search*.js data/versions.js data/usage-forms.js data/phrase-sources.js web/public/icons/film/table-*.webp
 //go:embed web/public/icons/icon-192.png web/public/icons/scenes/*.webp data/fonts/literata-cyrillic.ttf
 var assets embed.FS
 
@@ -29,7 +30,8 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		mygo.NewWindow(mygo.WindowOptions{Title: "Yaka", Width: 980, Height: 760, Content: ui.View(app.View)})
+		app.Film = film
+		app.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Yaka", Width: 980, Height: 760, Content: ui.View(app.View)})
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

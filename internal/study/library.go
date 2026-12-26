@@ -1,4 +1,4 @@
-// Package study reads the same Korpus exports and progress IDs as the web tools.
+// Package study loads Korpus exports and keeps stable card IDs across editions.
 package study
 
 import (
@@ -14,13 +14,17 @@ import (
 type Card struct {
 	ID, Front, Back, Note, Audio string
 	Forms                        [][]string
-	SearchText                   string
+	SearchText, Tag              string
+	Grammar                      []string
+	Sources                      []Source
+	Variants                     []string
+	Phrase                       *Phrase
 }
 
 type Lesson struct {
-	Path, Title, Module string
-	Book                int
-	Cards               []Card
+	Path, Title, Module, DeckID string
+	Book                        int
+	Cards                       []Card
 }
 
 type Book struct {
@@ -30,9 +34,14 @@ type Book struct {
 }
 
 type Library struct {
-	Books   [3]Book
-	ByPath  map[string]*Lesson
-	Lessons []*Lesson
+	Books    [3]Book
+	ByPath   map[string]*Lesson
+	Lessons  []*Lesson
+	Sources  map[string][]Source
+	Usage    map[string][]Usage
+	Lemmas   map[string][]string
+	Current  string
+	Versions []Version
 }
 
 var Modules = []string{"words", "phrases", "grammar", "translation", "texts"}
@@ -75,24 +84,31 @@ func Load(files fs.FS) (*Library, error) {
 			l := lib.ByPath[path]
 			if l == nil {
 				l = &Lesson{Path: path, Book: i, Module: module, Title: fmt.Sprintf("第 %d 课", n)}
+				if module == "phrases" {
+					l.DeckID = fmt.Sprintf("lesson%d", n)
+					if i == 2 {
+						l.DeckID = fmt.Sprintf("b2-%d", n)
+					}
+				}
 				lib.ByPath[path] = l
 				lib.Lessons = append(lib.Lessons, l)
 				book.Lessons[module] = append(book.Lessons[module], l)
 			}
-			card.SearchText = Normalize(card.Front + " " + card.Back)
 			l.Cards = append(l.Cards, card)
 		}
 		if err := loadBook(files, i, add); err != nil {
 			return nil, err
 		}
 	}
-	return lib, nil
+	return lib, lib.loadIndex(files)
 }
 
 type passage struct {
-	ID, Unit, Number, Title, Text string
-	Lesson                        int
+	ID, Unit, Number, Title, Text, PDF, Page string
+	PDFPage                                  any
+	Lesson                                   int
 }
+
 type table struct {
 	H []string
 	R [][]string
@@ -157,8 +173,8 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 	}
 	for _, w := range words.Items {
 		note := strings.TrimSpace(w.Pos + " " + w.Gender)
-		if len(w.Ex) > 0 {
-			note = strings.TrimSpace(note + "\n\n" + examples[w.Ex[0]])
+		for _, id := range w.Ex {
+			note = strings.TrimSpace(note + "\n\n" + examples[id])
 		}
 		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Forms: forms[w.ID].rows(), Audio: w.Audio})
 	}
@@ -200,14 +216,17 @@ func loadPhrases(files fs.FS, book int, add addCard) error {
 			name, key = "deck", "DECK"
 		}
 		var deck struct {
-			Cards []struct{ Ru, Zh, Note string }
+			Cards []Phrase
 		}
 		if err := read(files, name, "RU_ZH_"+key, &deck); err != nil {
 			return err
 		}
 		for _, p := range deck.Cards {
-			ru := accent(strings.TrimSpace(p.Ru))
-			add("phrases", n, Card{ID: "p:" + Plain(ru) + "\x01" + strings.TrimSpace(p.Zh), Front: ru, Back: p.Zh, Note: p.Note})
+			card, err := p.Card()
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+			add("phrases", n, card)
 		}
 	}
 	return nil
@@ -216,15 +235,25 @@ func loadPhrases(files fs.FS, book int, add addCard) error {
 func loadTranslations(files fs.FS, add addCard) error {
 	var tr struct {
 		Items []struct {
-			ID, Ru, Zh, ZhFull, SrcNote string
-			L                           int
+			ID, Ru, Zh, ZhFull, SrcNote, Type string
+			Variants                          []struct{ From, To string }
+			L                                 int
 		}
 	}
 	if err := read(files, "translations-b3-data", "RU_TRANSLATIONS_B3", &tr); err != nil {
 		return err
 	}
 	for _, t := range tr.Items {
-		add("translation", t.L, Card{ID: "tr:" + t.ID, Front: t.Zh, Back: accent(t.Ru), Note: strings.TrimSpace(t.ZhFull + "\n" + t.SrcNote)})
+		card := Card{ID: "tr:" + t.ID, Front: t.Zh, Back: accent(t.Ru), Note: strings.TrimSpace(t.ZhFull + "\n" + t.SrcNote)}
+		if t.Type == "order" {
+			card.Tag = "连词成句"
+		}
+		for _, v := range t.Variants {
+			if v.From != "" && v.To != "" {
+				card.Variants = append(card.Variants, accent(v.From+" → "+v.To))
+			}
+		}
+		add("translation", t.L, card)
 	}
 	return nil
 }
@@ -263,7 +292,11 @@ func loadPassages(files fs.FS, book int, prefix string, add addCard) error {
 		if p.Text == "" {
 			return fmt.Errorf("empty passage: %s", p.ID)
 		}
-		add("texts", p.Lesson, Card{ID: p.ID, Front: strings.TrimSpace(p.Number + "  " + p.Title), Back: accent(p.Text)})
+		card := Card{ID: p.ID, Front: strings.TrimSpace(p.Number + "  " + p.Title), Back: accent(p.Text)}
+		if p.PDF != "" {
+			card.Sources = []Source{{PDF: p.PDF, Page: p.Page, PDFPage: p.PDFPage}}
+		}
+		add("texts", p.Lesson, card)
 	}
 	return nil
 }

@@ -1,10 +1,16 @@
-import { prepareApp } from './prepare-app.mjs';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-prepareApp('android');
+execFileSync('go', ['run', './cmd/site'], { cwd: ROOT, stdio: 'inherit' });
+const out = path.join(ROOT, 'android-www');
+fs.rmSync(out, { recursive: true, force: true });
+fs.cpSync(path.join(ROOT, 'dist'), out, {
+  recursive: true,
+  filter: file => !['sources', 'sw.js'].includes(path.basename(file)) && (!file.endsWith('.html') || path.basename(file) === 'index.html')
+});
 // 版本戳：versionName = web current，versionCode = major*10000+minor*100+patch（单调递增）
 try {
   const verSrc = fs.readFileSync(path.join(ROOT, 'data/versions.js'), 'utf8');

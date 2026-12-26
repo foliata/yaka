@@ -9,7 +9,6 @@
     "desktop": "go run .",
     "check": "go test ./... && npm run build && node tests/check-site.js",
     "test:browser": "node tests/browser-smoke.js",
-    "icons:build": "node scripts/build-icons.mjs",
     "scenes:build": "node scenes/build.mjs",
     "android:prepare": "node scripts/prepare-android.mjs",
     "android:sync": "node scripts/prepare-android.mjs && npx cap sync android",
@@ -24,7 +23,6 @@
     "@capacitor/core": "^9.2.0"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.2.0",
-    "kubai-icons": "0.33.1"
+    "@capacitor/cli": "^9.2.0"
   }
 }

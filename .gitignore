@@ -1,10 +1,6 @@
 /dist/
 /node_modules/
 /android-www/
-/mac/www/
-/mac/node_modules/
-/mac/dist/
-/app-desktop/dist/
 /logs/
 /.korpus-sync/
 /yaka

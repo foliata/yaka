@@ -2,8 +2,7 @@
   "version": 1,
   "mode": "warn",
   "token_files": [
-    "web/styles/tokens.css",
-    "web/styles/theme.css",
+    "web/launcher.tmpl",
     "internal/reader/tokens.go"
   ],
   "shared_ui_dirs": [
@@ -26,7 +25,7 @@
   },
   "semantics": {
     "primary_action": {
-      "canonical": "theme.Accent / var(--accent)",
+      "canonical": "theme.Accent",
       "forbid_patterns": [],
       "reason": "同一交互语义在全应用必须保持统一视觉表达"
     }

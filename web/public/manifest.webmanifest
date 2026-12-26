@@ -2,7 +2,7 @@
   "name": "Yaka",
   "short_name": "Yaka",
   "description": "Yaka — 跟着《大学俄语》学单词、词组、语法与课文",
-  "start_url": "./learn.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f6f4f1",
@@ -30,36 +30,38 @@
     {
       "name": "单词卡",
       "short_name": "单词",
-      "url": "words.html?book=b3",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./#/book/3/words",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "词组卡",
       "short_name": "词组",
-      "url": "index.html?deck=lesson1",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
+      "url": "./#/book/3/phrases",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     },
     {
       "name": "语法卡",
       "short_name": "语法",
-      "url": "grammar.html?book=b3",
-      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    }
-  ],
-  "screenshots": [
-    {
-      "src": "icons/shot-home.png",
-      "sizes": "780x1688",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "首页选书"
-    },
-    {
-      "src": "icons/shot-words.png",
-      "sizes": "780x1688",
-      "type": "image/png",
-      "form_factor": "narrow",
-      "label": "单词卡"
+      "url": "./#/book/3/grammar",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
