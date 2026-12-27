@@ -101,7 +101,7 @@ func DeckPath(id string) string {
 	for _, kind := range []struct {
 		prefix, path string
 		count        int
-	}{{"lesson", "/book/3/phrases/", 10}, {"b2-", "/book/2/phrases/", 12}} {
+	}{{"lesson", "/book/3/phrases/", 12}, {"b2-", "/book/2/phrases/", 12}, {"b1-", "/book/1/phrases/", 18}} {
 		number, ok := strings.CutPrefix(id, kind.prefix)
 		n, err := strconv.Atoi(number)
 		if ok && err == nil && n > 0 && n <= kind.count && strconv.Itoa(n) == number {

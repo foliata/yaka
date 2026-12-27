@@ -3,6 +3,7 @@
 package reader
 
 import (
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -47,6 +48,12 @@ func want(t *testing.T, view *ui.Tester, texts ...string) {
 	}
 }
 
+// pos formats the page counter without hardcoding the corpus card count, so
+// syncing new phrases from korpus never breaks navigation locks.
+func pos(i int, l *study.Lesson) string {
+	return fmt.Sprintf("%d / %d", i, len(l.Cards))
+}
+
 func TestGapsKeepTheirPlace(t *testing.T) {
 	a, view, click := desk(t, 390, 844)
 	l := a.library.ByPath["/book/3/phrases/1"]
@@ -78,9 +85,9 @@ func TestScopeSearchAndJump(t *testing.T) {
 	click("更多", "待复习", "关闭")
 	want(t, view, "1 / 1", "дли́нные")
 	click("更多", "未学习", "关闭")
-	want(t, view, "1 / 55")
+	want(t, view, fmt.Sprintf("1 / %d", len(l.Cards)-2))
 	click("显示答案", "记得")
-	want(t, view, "1 / 54")
+	want(t, view, fmt.Sprintf("1 / %d", len(l.Cards)-3))
 	click("更多", "本课全部")
 	a.filter = "глаза"
 	view.Frame()
@@ -90,10 +97,10 @@ func TestScopeSearchAndJump(t *testing.T) {
 	click("关闭")
 	a.filter = "没有这个词"
 	view.Frame()
-	click("看本课全部", "8 / 57")
+	click("看本课全部", pos(8, l))
 	view.Type("12")
 	view.Key(0, ui.KeyEnter)
-	want(t, view, "12 / 57")
+	want(t, view, pos(12, l))
 	click("更多")
 	click("随机")
 	click("关闭")
@@ -113,7 +120,7 @@ func TestUndoAndDirections(t *testing.T) {
 	if a.Progress[l.Cards[0].ID].Grade != 0 {
 		t.Fatal(a.Progress)
 	}
-	want(t, view, "1 / 57", "长发")
+	want(t, view, pos(1, l), "长发")
 	view.Key(0, ui.KeySpace)
 	if view.HasText("长发") {
 		t.Fatal("space must hide the answer again")
@@ -137,7 +144,7 @@ func TestLessonEndOffersNext(t *testing.T) {
 	a.start(l, len(l.Cards)-1)
 	view.Frame()
 	click("下一页", "继续 · 第 2 课 · 性格与生活")
-	want(t, view, "1 / 27")
+	want(t, view, pos(1, a.library.ByPath["/book/3/phrases/2"]))
 }
 
 func TestSwipe(t *testing.T) {
@@ -223,7 +230,7 @@ func TestEditCardKeepsRecord(t *testing.T) {
 	if card.Back != "长头发" || a.Progress[card.ID].Grade != 3 || len(card.Grammar) != 2 || len(card.Sources) == 0 {
 		t.Fatal(card, a.Progress)
 	}
-	want(t, view, "1 / 57")
+	want(t, view, pos(1, l))
 }
 
 func TestAppendImport(t *testing.T) {
@@ -237,7 +244,7 @@ func TestAppendImport(t *testing.T) {
 	click("预览")
 	want(t, view, "1 张已经有了，不重复放；1 个词没有语法；第 4 行格式不对，没有收")
 	click("保存 · 1 张")
-	if n := len(a.library.ByPath[l.Path].Cards); n != 58 {
+	if n := len(a.library.ByPath[l.Path].Cards); n != len(l.Cards)+1 {
 		t.Fatal(n)
 	}
 }
@@ -269,4 +276,61 @@ func TestTextSearchShowsSentence(t *testing.T) {
 	a.router.Push("/search")
 	view.Frame()
 	want(t, view, "— А волосы какие?")
+}
+
+func TestWordCollocations(t *testing.T) {
+	a, view, click := desk(t, 980, 780)
+	var l *study.Lesson
+	var idx int
+	var col study.Collocation
+	for _, lesson := range a.library.Books[0].Lessons["words"] {
+		for i, card := range lesson.Cards {
+			if len(card.Collocations) > 0 {
+				l, idx, col = lesson, i, card.Collocations[0]
+				break
+			}
+		}
+		if l != nil {
+			break
+		}
+	}
+	if l == nil || col.Zh == "" {
+		t.Fatal("no word card carries collocations")
+	}
+	a.start(l, idx)
+	view.Frame()
+	click("显示答案", "搭配")
+	want(t, view, col.Ru, col.Zh)
+}
+
+func TestBook1PhrasesAndSource(t *testing.T) {
+	a, view, click := desk(t, 980, 780)
+	l := a.library.ByPath["/book/1/phrases/1"]
+	if l == nil || len(l.Cards) == 0 {
+		t.Fatal("book 1 has no phrases")
+	}
+	a.enter(1, "phrases", false)
+	view.Frame()
+	want(t, view, "第 1 课")
+	start := -1
+	for i, card := range l.Cards {
+		for _, s := range card.Sources {
+			if s.TextKey != "" {
+				start = i
+				break
+			}
+		}
+		if start >= 0 {
+			break
+		}
+	}
+	if start < 0 {
+		t.Fatal("book 1 phrase cards have no passage sources")
+	}
+	a.start(l, start)
+	view.Frame()
+	click("显示答案", "原文出处", "阅读原文")
+	if a.router.Path() == l.Path || !view.HasText("Это мама.") {
+		t.Fatal("source link did not open the passage", view.Texts())
+	}
 }

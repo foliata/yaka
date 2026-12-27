@@ -13,7 +13,7 @@ import (
 
 const (
 	binaryMagic   = "YAKA"
-	binaryVersion = 3
+	binaryVersion = 4
 )
 
 // Sentence holds one pre-split passage sentence, its normalized text,
@@ -356,7 +356,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP}
 
 	var (
-		nCards, nStrElems, nSrcElems, nForms, nFormRows, nDetail, nEx, nPhr, nWords, nStress int
+		nCards, nStrElems, nSrcElems, nForms, nFormRows, nDetail, nEx, nPhr, nWords, nStress, nCols int
 	)
 	var countPhrase func(p Phrase)
 	countPhrase = func(p Phrase) {
@@ -391,6 +391,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 				}
 			}
 			nDetail += len(c.Detail)
+			nCols += len(c.Collocations)
 			nSrcElems += len(c.Sources)
 			if c.Phrase != nil {
 				countPhrase(*c.Phrase)
@@ -410,6 +411,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 	core.uvarint(uint64(nPhr))
 	core.uvarint(uint64(nWords))
 	core.uvarint(uint64(nStress))
+	core.uvarint(uint64(nCols))
 
 	for i := 0; i < len(lib.Books); i++ {
 		core.str(lib.Books[i].Title)
@@ -431,6 +433,11 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			core.str(c.Note)
 			core.str(c.Audio)
 			core.strs(c.Examples)
+			core.uvarint(uint64(len(c.Collocations)))
+			for _, col := range c.Collocations {
+				core.str(col.Ru)
+				core.str(col.Zh)
+			}
 			if c.Exercise == nil {
 				core.byte(0)
 			} else {
@@ -616,7 +623,7 @@ func openRawBlock(raw []byte) (*binReader, error) {
 	r := &binReader{b: raw}
 	nStrs := int(r.uvarint())
 	totalStrBytes := int(r.uvarint())
-	if r.err != nil || r.pos+totalStrBytes > len(r.b) {
+	if r.err != nil || nStrs < 0 || nStrs > len(raw) || totalStrBytes < 0 || totalStrBytes > len(r.b)-r.pos {
 		return nil, errors.New("corrupt string table in library.yaka")
 	}
 	poolBytes := r.b[r.pos : r.pos+totalStrBytes]
@@ -643,6 +650,10 @@ func (r *binReader) uvarint() uint64 {
 	if r.err != nil {
 		return 0
 	}
+	if r.pos < 0 || r.pos >= len(r.b) {
+		r.err = io.ErrUnexpectedEOF
+		return 0
+	}
 	v, n := binary.Uvarint(r.b[r.pos:])
 	if n <= 0 {
 		r.err = errors.New("corrupt uvarint in library.yaka")
@@ -654,6 +665,10 @@ func (r *binReader) uvarint() uint64 {
 
 func (r *binReader) varint() int64 {
 	if r.err != nil {
+		return 0
+	}
+	if r.pos < 0 || r.pos >= len(r.b) {
+		r.err = io.ErrUnexpectedEOF
 		return 0
 	}
 	v, n := binary.Varint(r.b[r.pos:])
@@ -692,6 +707,10 @@ func (r *binReader) str() string {
 func (r *binReader) strsSlice() []string {
 	n := int(r.uvarint())
 	if n == 0 || r.err != nil {
+		return nil
+	}
+	if n < 0 || n > len(r.b) {
+		r.err = errors.New("corrupt string slice length in library.yaka")
 		return nil
 	}
 	var out []string
@@ -735,6 +754,10 @@ func (r *binReader) sourcesSlice() []Source {
 	if n == 0 || r.err != nil {
 		return nil
 	}
+	if n < 0 || n > len(r.b) {
+		r.err = errors.New("corrupt source slice length in library.yaka")
+		return nil
+	}
 	var out []Source
 	if len(r.srcArena) >= n {
 		out = r.srcArena[:n:n]
@@ -768,7 +791,7 @@ func (r *binReader) phraseValue() Phrase {
 		Note:    r.str(),
 		Grammar: r.strsSlice(),
 	}
-	if nw := int(r.uvarint()); nw > 0 && r.err == nil {
+	if nw := int(r.uvarint()); nw > 0 && r.err == nil && nw <= len(r.b) {
 		if len(r.wrdArena) >= nw {
 			p.Words = r.wrdArena[:nw:nw]
 			r.wrdArena = r.wrdArena[nw:]
@@ -796,7 +819,7 @@ func (r *binReader) phraseValue() Phrase {
 		}
 	}
 	p.Sources = r.sourcesSlice()
-	if nv := int(r.uvarint()); nv > 0 && r.err == nil {
+	if nv := int(r.uvarint()); nv > 0 && r.err == nil && nv <= len(r.b) {
 		if len(r.phrArena) >= nv {
 			p.RuVariants = r.phrArena[:nv:nv]
 			r.phrArena = r.phrArena[nv:]
@@ -812,7 +835,12 @@ func (r *binReader) phraseValue() Phrase {
 
 // DecodeBinary decodes Block 0 (core) immediately with zero decompression and
 // zero reflection for sub-2ms cold start.
-func DecodeBinary(data []byte) (*Library, error) {
+func DecodeBinary(data []byte) (lib *Library, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			lib, err = nil, fmt.Errorf("corrupt library.yaka: %v", rec)
+		}
+	}()
 	hdrLen := len(binaryMagic) + 1 + 4
 	if len(data) < hdrLen || string(data[:len(binaryMagic)]) != binaryMagic {
 		return nil, errors.New("invalid library.yaka header")
@@ -842,8 +870,23 @@ func DecodeBinary(data []byte) (*Library, error) {
 	nPhr := int(r.uvarint())
 	nWords := int(r.uvarint())
 	nStress := int(r.uvarint())
+	nCols := int(r.uvarint())
+
+	// Reject implausible counts before allocating so a corrupt file cannot
+	// trigger huge allocations; each encoded item occupies at least minBytes.
+	bl := len(coreBytes)
+	sane := func(n, minBytes int) bool {
+		return r.err == nil && n >= 0 && n <= bl/minBytes
+	}
+	if !sane(nCards, 16) || !sane(nStrElems, 1) || !sane(nSrcElems, 8) ||
+		!sane(nForms, 2) || !sane(nFormRows, 1) || !sane(nDetail, 2) ||
+		!sane(nEx, 8) || !sane(nPhr, 4) || !sane(nWords, 4) ||
+		!sane(nStress, 2) || !sane(nCols, 2) {
+		return nil, errors.New("corrupt counts in library.yaka")
+	}
 
 	cardArena := make([]Card, nCards)
+	colArena := make([]Collocation, nCols)
 	r.strArena = make([]string, nStrElems)
 	r.srcArena = make([]Source, nSrcElems)
 	formArena := make([]FormTable, nForms)
@@ -854,7 +897,7 @@ func DecodeBinary(data []byte) (*Library, error) {
 	r.wrdArena = make([]Word, nWords)
 	r.intArena = make([]int, nStress)
 
-	lib := &Library{
+	lib = &Library{
 		ByPath:      make(map[string]*Lesson, 160),
 		PassageByID: make(map[string]string, 256),
 		auxRaw:      auxBytes,
@@ -867,6 +910,9 @@ func DecodeBinary(data []byte) (*Library, error) {
 	}
 
 	nLessons := int(r.uvarint())
+	if r.err != nil || nLessons < 0 || nLessons > bl/8 {
+		return nil, errors.New("corrupt lesson count in library.yaka")
+	}
 	lessonArena := make([]Lesson, nLessons)
 	lib.Lessons = make([]*Lesson, nLessons)
 	for i := 0; i < nLessons; i++ {
@@ -888,7 +934,17 @@ func DecodeBinary(data []byte) (*Library, error) {
 			c.Note = r.str()
 			c.Audio = r.str()
 			c.Examples = r.strsSlice()
+			if nc := int(r.uvarint()); nc > 0 && r.err == nil {
+				c.Collocations = colArena[:nc:nc]
+				colArena = colArena[nc:]
+				for ci := range c.Collocations {
+					c.Collocations[ci] = Collocation{Ru: r.str(), Zh: r.str()}
+				}
+			}
 			if r.byte() == 1 {
+				if len(exArena) == 0 {
+					return nil, errors.New("corrupt exercise arena in library.yaka")
+				}
 				e := &exArena[0]
 				exArena = exArena[1:]
 				e.Full = r.str()
@@ -955,6 +1011,9 @@ func DecodeBinary(data []byte) (*Library, error) {
 	}
 	lib.Current = r.str()
 	nVer := int(r.uvarint())
+	if r.err != nil || nVer < 0 || nVer > bl/4 {
+		return nil, errors.New("corrupt version count in library.yaka")
+	}
 	lib.Versions = make([]Version, nVer)
 	for i := range lib.Versions {
 		lib.Versions[i] = Version{
@@ -978,14 +1037,24 @@ func (lib *Library) EnsureIndex() {
 		return
 	}
 	lib.auxOnce.Do(func() {
+		defer func() {
+			if recover() != nil {
+				lib.auxRaw = nil
+			}
+		}()
 		r, err := openRawBlock(lib.auxRaw)
 		if err != nil {
 			return
 		}
+		al := len(lib.auxRaw)
 		nStrElems := int(r.uvarint())
 		nSrcElems := int(r.uvarint())
 		nUsageElems := int(r.uvarint())
 		nGlossElems := int(r.uvarint())
+		if r.err != nil || nStrElems < 0 || nStrElems > al || nSrcElems < 0 || nSrcElems > al/8 ||
+			nUsageElems < 0 || nUsageElems > al/4 || nGlossElems < 0 || nGlossElems > al/2 {
+			return
+		}
 
 		r.strArena = make([]string, nStrElems)
 		r.srcArena = make([]Source, nSrcElems)
@@ -996,6 +1065,9 @@ func (lib *Library) EnsureIndex() {
 		type textExtra struct {
 			li, ci int
 			suf    string
+		}
+		if nExtras < 0 || nExtras > al/2 {
+			return
 		}
 		extras := make([]textExtra, nExtras)
 		for i := 0; i < nExtras; i++ {

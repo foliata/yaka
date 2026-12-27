@@ -80,7 +80,7 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 	labels := []string{"原文出处", "词形原型", "本课词组"}
 	switch {
 	case strings.HasPrefix(card.ID, "w:"):
-		labels = []string{"例句", "变形", "本课单词"}
+		labels = []string{"例句", "搭配", "变形", "本课单词"}
 	case card.Exercise != nil:
 		labels = []string{"语法要点", "本课题目"}
 	case strings.HasPrefix(card.ID, "tr:"):
@@ -164,6 +164,23 @@ func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide b
 					})
 					if zh != "" {
 						ui.Text(c, zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
+					}
+				})
+			}
+		case "搭配":
+			if len(card.Collocations) == 0 {
+				ui.Text(c, "本词暂无搭配").TextColor(theme.TextMuted)
+			}
+			for i, col := range card.Collocations {
+				ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
+					ui.Row(c).AlignItems(ui.Start).Children(func() {
+						ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, col.Ru) })
+						if canSpeak {
+							a.speaker(c, col.Ru, "")
+						}
+					})
+					if col.Zh != "" {
+						ui.Text(c, col.Zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
 					}
 				})
 			}

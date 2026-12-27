@@ -217,7 +217,7 @@ func inspectStageInventory(stage string) (map[string]int, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	lessonRe := regexp.MustCompile(`^(deck|lesson\d+)\.js$`)
+	lessonRe := regexp.MustCompile(`^(deck|b1lesson\d+|b2lesson\d+|lesson\d+)\.js$`)
 	lessonCards := map[string]int{}
 	for _, e := range entries {
 		name := e.Name()
@@ -256,7 +256,7 @@ func inspectStageInventory(stage string) (map[string]int, int, error) {
 // lexicon/lexemes.jsonl + shared/lemmas.tsv (pure-Go port of scripts/build-usage-forms.mjs).
 func buildUsageFormsJS(korpusDir, stageDir string) error {
 	wordRe := regexp.MustCompile(`(?:[А-Яа-яЁёA-Za-z0-9]|\[[А-Яа-яЁё]\])+(?:[-–—](?:[А-Яа-яЁёA-Za-z0-9]|\[[А-Яа-яЁё]\])+)*`)
-	deckRe := regexp.MustCompile(`^(lesson\d+|b2lesson\d+|deck)\.js$`)
+	deckRe := regexp.MustCompile(`^(lesson\d+|b1lesson\d+|b2lesson\d+|deck)\.js$`)
 	bracketRe := regexp.MustCompile(`\[([^\]]+)\]`)
 	spaceRe := regexp.MustCompile(`\s+`)
 

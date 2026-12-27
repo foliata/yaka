@@ -67,6 +67,59 @@ func TestBinaryRoundTripAndSearchParity(t *testing.T) {
 	}
 }
 
+func TestDecodeBinaryRejectsCorruptInput(t *testing.T) {
+	raw, err := os.ReadFile("../../data/library.yaka")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(name string, blob []byte) {
+		t.Helper()
+		defer func() {
+			if rec := recover(); rec != nil {
+				t.Fatalf("%s: DecodeBinary panicked: %v", name, rec)
+			}
+		}()
+		lib, _ := DecodeBinary(blob)
+		if lib != nil {
+			lib.EnsureIndex()
+			_ = lib.Search("", false, "мама")
+		}
+	}
+	// Header prefix truncations and header byte flips.
+	for i := 0; i <= 24 && i < len(raw); i++ {
+		check("trunc-header", raw[:i])
+	}
+	for i := 0; i < 24; i++ {
+		b := append([]byte(nil), raw...)
+		b[i] ^= 0xff
+		check("flip-header", b)
+	}
+	// Truncations deep in core and aux blocks.
+	for _, frac := range []float64{0.1, 0.25, 0.5, 0.75, 0.9, 0.99} {
+		n := int(float64(len(raw)) * frac)
+		check("trunc-body", raw[:n])
+	}
+	// Corrupting bytes inside the payload must return an error or a usable
+	// library, never panic.
+	for _, off := range []int{28, 32, 40, 64, 128, 512, 4096, 65536, len(raw) / 2, len(raw) - 2} {
+		if off >= len(raw) {
+			continue
+		}
+		b := append([]byte(nil), raw...)
+		b[off] ^= 0xff
+		check("flip-payload", b)
+	}
+	// All-0xff payload after a valid header exercises count/allocation guards.
+	b := append([]byte(nil), raw...)
+	for i := 28; i < len(b); i++ {
+		b[i] = 0xff
+	}
+	check("all-ff-payload", b)
+	check("empty", nil)
+	check("magic-only", []byte(binaryMagic))
+	check("random", []byte("not a yaka snapshot at all, definitely not one"))
+}
+
 func BenchmarkLoadBinary(b *testing.B) {
 	raw, err := os.ReadFile("../../data/library.yaka")
 	if err != nil {

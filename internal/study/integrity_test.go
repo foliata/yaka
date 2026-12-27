@@ -51,6 +51,8 @@ func TestLibraryIntegrity(t *testing.T) {
 	textCount := [3]int{}
 	transCount := 0
 	wordsWithAudio := 0
+	collocationWords := 0
+	collocationCount := 0
 	synonymCards := 0
 	seenWordID := map[string]bool{}
 
@@ -74,6 +76,15 @@ func TestLibraryIntegrity(t *testing.T) {
 					wordsWithAudio++
 					if !strings.HasPrefix(c.Audio, "https://upload.wikimedia.org/") {
 						t.Errorf("bad audio url on %s: %s", c.ID, c.Audio)
+					}
+				}
+				if len(c.Collocations) > 0 {
+					collocationWords++
+					collocationCount += len(c.Collocations)
+					for _, col := range c.Collocations {
+						if strings.TrimSpace(col.Ru) == "" || strings.TrimSpace(col.Zh) == "" {
+							t.Errorf("%s: incomplete collocation %+v", c.ID, col)
+						}
 					}
 				}
 			case "grammar":
@@ -110,8 +121,41 @@ func TestLibraryIntegrity(t *testing.T) {
 	if grammarCount != [3]int{162, 86, 345} {
 		t.Errorf("grammar counts = %v, want [162 86 345]", grammarCount)
 	}
-	if phraseCount[1] != 308 || phraseCount[2] < 400 {
-		t.Errorf("phrase counts = %v", phraseCount)
+	if phraseCount != [3]int{356, 308, 774} {
+		t.Errorf("phrase counts = %v, want [356 308 774]", phraseCount)
+	}
+	for i, want := range []int{18, 12, 12} {
+		lessons := lib.Books[i].Lessons["phrases"]
+		if len(lessons) != want {
+			t.Errorf("book %d phrase lessons = %d, want %d", i+1, len(lessons), want)
+		}
+		if lessons[0].Number() != 1 || lessons[len(lessons)-1].Number() != want {
+			t.Errorf("book %d phrase lessons out of range", i+1)
+		}
+	}
+	b1Sourced, b1TextKeys := 0, 0
+	for _, l := range lib.Books[0].Lessons["phrases"] {
+		for _, c := range l.Cards {
+			if len(c.Sources) > 0 {
+				b1Sourced++
+			}
+			for _, s := range c.Sources {
+				if s.TextKey != "" {
+					b1TextKeys++
+					if lib.PassageByID[s.TextKey] == "" {
+						t.Errorf("%s: source %s has no passage", c.ID, s.TextKey)
+					}
+				}
+			}
+		}
+	}
+	if b1Sourced < 200 || b1TextKeys < 100 {
+		t.Errorf("book 1 phrase sources = %d (text keys %d)", b1Sourced, b1TextKeys)
+	}
+	for _, path := range []string{"/book/3/phrases/11", "/book/3/phrases/12"} {
+		if l := lib.ByPath[path]; l == nil || len(l.Cards) == 0 {
+			t.Errorf("missing %s", path)
+		}
 	}
 	if textCount != [3]int{31, 123, 36} {
 		t.Errorf("text counts = %v, want [31 123 36]", textCount)
@@ -121,6 +165,9 @@ func TestLibraryIntegrity(t *testing.T) {
 	}
 	if wordsWithAudio < 2000 {
 		t.Errorf("wordsWithAudio = %d, want >= 2000", wordsWithAudio)
+	}
+	if collocationWords < 2000 || collocationCount < 6000 {
+		t.Errorf("collocations = %d words / %d entries, want >= 2000 / 6000", collocationWords, collocationCount)
 	}
 	if synonymCards < 4 {
 		t.Errorf("synonymCards = %d, want >= 4", synonymCards)

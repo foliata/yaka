@@ -16,6 +16,7 @@ import (
 type Card struct {
 	ID, Front, Back, Note, Audio string
 	Examples                     []string
+	Collocations                 []Collocation
 	Exercise                     *Exercise
 	Forms                        []FormTable
 	Infinitive, Key              string
@@ -25,6 +26,10 @@ type Card struct {
 	Sources                      []Source
 	Variants                     []string
 	Phrase                       *Phrase
+}
+
+type Collocation struct {
+	Ru, Zh string
 }
 
 // FormTable is one block of a word's paradigm. Its first column names the row.
@@ -130,7 +135,9 @@ func LoadLegacyJS(files fs.FS) (*Library, error) {
 				l = &Lesson{Path: path, Book: i, Module: module, Title: fmt.Sprintf("第 %d 课", n)}
 				if module == "phrases" {
 					l.DeckID = fmt.Sprintf("lesson%d", n)
-					if i == 2 {
+					if i == 1 {
+						l.DeckID = fmt.Sprintf("b1-%d", n)
+					} else if i == 2 {
 						l.DeckID = fmt.Sprintf("b2-%d", n)
 					}
 				}
@@ -210,6 +217,7 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 			ID, Ru, Zh, Pos, Gender, Audio string
 			L                              int
 			Ex                             []string
+			Collocations                   []Collocation
 		}
 		Bank []struct{ ID, Ru, Zh string }
 	}
@@ -232,7 +240,10 @@ func loadWords(files fs.FS, suffix, prefix, formsFile string, add addCard) error
 				lines = append(lines, examples[id])
 			}
 		}
-		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Examples: lines, Forms: forms[w.ID].forms(), Infinitive: forms[w.ID].I, Audio: w.Audio})
+		for i := range w.Collocations {
+			w.Collocations[i].Ru = accent(w.Collocations[i].Ru)
+		}
+		add("words", w.L, Card{ID: "w:" + w.ID, Front: accent(w.Ru), Back: w.Zh, Note: note, Examples: lines, Collocations: w.Collocations, Forms: forms[w.ID].forms(), Infinitive: forms[w.ID].I, Audio: w.Audio})
 	}
 	return nil
 }
@@ -273,11 +284,14 @@ func loadGrammar(files fs.FS, suffix, prefix, grammarID string, add addCard) err
 
 func loadPhrases(files fs.FS, book int, add addCard) error {
 	// Book 3 predates the other exports, with lesson 4 stored as deck.js.
-	for n := 1; n <= []int{0, 12, 10}[book-1]; n++ {
+	for n := 1; n <= []int{18, 12, 12}[book-1]; n++ {
 		name, key := "lesson"+strconv.Itoa(n), "LESSON"+strconv.Itoa(n)
-		if book == 2 {
+		switch {
+		case book == 1:
+			name, key = "b1"+name, "B1_"+key
+		case book == 2:
 			name, key = "b2"+name, "B2_"+key
-		} else if n == 4 {
+		case n == 4:
 			name, key = "deck", "DECK"
 		}
 		var deck struct {

@@ -57,6 +57,14 @@ func TestCourseCoverage(t *testing.T) {
 			}
 		}
 	}
+	for id, want := range map[string]string{
+		"b1-1": "/book/1/phrases/1", "b1-18": "/book/1/phrases/18",
+		"b2-12": "/book/2/phrases/12", "lesson12": "/book/3/phrases/12", "lesson13": "/deck/lesson13",
+	} {
+		if got := DeckPath(id); got != want {
+			t.Errorf("DeckPath(%q) = %q, want %q", id, got, want)
+		}
+	}
 	t.Log(counts)
 	if counts["words"] != deploy.Counts.Words || counts["grammar"] != deploy.Counts.Grammar || counts["translation"] != deploy.Counts.Translations || counts["texts"] == 0 || counts["phrases"] == 0 {
 		t.Fatal("incomplete course")
