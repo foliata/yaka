@@ -4,7 +4,7 @@ const version = '{{.}}';
 const cacheName = prefix + version;
 const assets = ['', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',
-  'wasm_exec.js?v=' + version, 'tango-audio.js?v=' + version, 'yaka.wasm?v=' + version];
+  'wasm_exec.js?v=' + version, 'yaka.wasm?v=' + version];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

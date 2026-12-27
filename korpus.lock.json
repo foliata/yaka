@@ -4,8 +4,8 @@
   "exporter": "go -C rulint run ./cmd/rulint export-ru-zh-cards",
   "output": "data",
   "ownedByRuZhCards": [
-    "data/versions.js",
-    "data/deploy.js"
+    "data/versions.json",
+    "data/deploy.json"
   ],
   "searchRevision": "a51fe31c479329b52df30a0e7192accc050bce0e",
   "inventory": {

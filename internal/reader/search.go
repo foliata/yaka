@@ -48,34 +48,25 @@ func (a *App) results(c *ui.Context, path string) {
 	if s.key != key || review {
 		s.key = key
 		s.matches = nil
-		seen := map[string]bool{}
-		for _, l := range a.library.Lessons {
-			if path == "/search" && s.scope != 0 && l.Module != []string{"", "words", "phrases", "texts", "grammar"}[s.scope] {
-				continue
-			}
-			for i, card := range l.Cards {
-				if review {
+		if review {
+			seen := map[string]bool{}
+			for _, l := range a.library.Lessons {
+				for i, card := range l.Cards {
 					rec := a.Progress[card.ID]
 					if seen[card.ID] || rec.Grade == 0 || path == "/review" && !due(rec, now) || path == "/mistakes" && rec.Grade > 2 {
 						continue
 					}
-				} else {
-					if path == "/sources" && (len(card.Sources) == 0 || l.Module == "texts") {
-						continue
-					}
-					if !a.library.Matches(card, q) {
-						continue
-					}
-					if l.Module == "texts" && !strings.Contains(study.Normalize(card.Front), q) {
-						if sentence, _ := a.library.Snippet(card, q); sentence == "" {
-							continue
-						}
-					}
-				}
-				if review {
 					seen[card.ID] = true
+					s.matches = append(s.matches, hit{l, i})
 				}
-				s.matches = append(s.matches, hit{l, i})
+			}
+		} else {
+			module := ""
+			if path == "/search" && s.scope != 0 {
+				module = []string{"", "words", "phrases", "texts", "grammar"}[s.scope]
+			}
+			for _, h := range a.library.Search(module, path == "/sources", q) {
+				s.matches = append(s.matches, hit{h.Lesson, h.Index})
 			}
 		}
 	}
@@ -236,6 +227,9 @@ func link(c *ui.Context, label string) bool {
 func (a *App) passage(id string) string {
 	if id == "" {
 		return ""
+	}
+	if text, ok := a.library.PassageByID[id]; ok {
+		return text
 	}
 	for _, b := range a.library.Books {
 		for _, l := range b.Lessons["texts"] {

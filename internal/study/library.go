@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 type Card struct {
@@ -60,15 +61,22 @@ type Book struct {
 }
 
 type Library struct {
-	Books    [3]Book
-	ByPath   map[string]*Lesson
-	Lessons  []*Lesson
-	Sources  map[string][]Source
-	Usage    map[string][]Usage
-	Lemmas   map[string][]string
-	Glosses  map[string][]Gloss // Chinese terms of a passage, with the Russian they stand for
-	Current  string
-	Versions []Version
+	Books       [3]Book
+	ByPath      map[string]*Lesson
+	Lessons     []*Lesson
+	Sources     map[string][]Source
+	Usage       map[string][]Usage
+	Lemmas      map[string][]string
+	Glosses     map[string][]Gloss // Chinese terms of a passage, with the Russian they stand for
+	Sentences   map[string][]Sentence
+	PassageByID map[string]string
+	Current     string
+	Versions    []Version
+
+	auxRaw    []byte
+	auxOnce   sync.Once
+	index     *searchIndex
+	customIdx bool // set when WithDecks overlaid or added custom decks
 }
 
 var Modules = []string{"words", "phrases", "translation", "grammar", "texts"}
@@ -100,6 +108,15 @@ func Normalize(s string) string {
 }
 
 func Load(files fs.FS) (*Library, error) {
+	if raw, err := fs.ReadFile(files, "library.yaka"); err == nil {
+		return DecodeBinary(raw)
+	}
+	return LoadLegacyJS(files)
+}
+
+// LoadLegacyJS reads the legacy window.NAME = JSON exports (used by cmd/yaka
+// when packing Korpus exports into library.yaka).
+func LoadLegacyJS(files fs.FS) (*Library, error) {
 	lib := &Library{ByPath: make(map[string]*Lesson)}
 	for i := 1; i <= 3; i++ {
 		book := &lib.Books[i-1]
@@ -131,7 +148,11 @@ func Load(files fs.FS) (*Library, error) {
 			slices.SortFunc(list, func(x, y *Lesson) int { return x.Number() - y.Number() })
 		}
 	}
-	return lib, lib.loadIndex(files)
+	if err := lib.loadIndex(files); err != nil {
+		return nil, err
+	}
+	lib.buildDerived()
+	return lib, nil
 }
 
 type passage struct {

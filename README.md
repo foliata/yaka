@@ -81,10 +81,11 @@ go run .
 | [internal/reader](internal/reader) | 选书、课次、练习、阅读、检索和本地进度 |
 | [internal/study](internal/study) | 课程、词形索引、课文出处与卡片 ID |
 | [cmd/site](cmd/site) | 网站构建和本地预览 |
-| [web](web) | WebAssembly 启动模板、离线缓存、音频运行时与品牌素材 |
+| [cmd/yaka](cmd/yaka) | 纯 Go 语料同步、二进制打包、版本管理与发布 CLI |
+| [web](web) | WebAssembly 启动模板、离线缓存与品牌素材 |
 | [scenes](scenes) | 封面与徽章的着色器、列车短片的 Blender 场景 |
-| [scripts](scripts) · [tests](tests) | 内容同步、打包和浏览器回归 |
+| [tests](tests) | 浏览器端到端冒烟回归 |
 
-学习内容来自 [Korpus](https://github.com/foliata/korpus)。默认读取同级仓库，也可以设置 `KORPUS_DIR`。运行 `npm run korpus:sync` 同步教材和索引，或用 `npm run korpus:sync -- --search-only` 只更新课文搜索索引。来源版本记录在 [korpus.lock.json](korpus.lock.json)。更新内容后重新构建，嵌入的数据才会随应用更新。
+学习内容来自 [Korpus](https://github.com/foliata/korpus)。默认读取同级仓库，也可以设置 `KORPUS_DIR`。运行 `go run ./cmd/yaka sync-korpus`（或 `npm run korpus:sync`）同步教材、索引与二进制快照 `data/library.yaka`。来源版本记录在 [korpus.lock.json](korpus.lock.json)。更新内容后重新构建，嵌入的数据才会随应用更新。
 
-网页朗读复用 [Tango](https://github.com/foliata/tango) 的播放器和 Wikimedia Commons 录音。用 `npm run tango:check` 检查锁定版本，`npm run tango:sync` 更新播放器。[字体许可](data/fonts/OFL.txt) · [设计约定](DESIGN.md) · [更新记录](https://foliata.github.io/yaka/#/changelog)
+网页朗读已原生内置于 `internal/reader/audio_js.go`（纯 Go WASM，优先播放 Wikimedia Commons 录音，失败回退系统朗读）。[字体许可](data/fonts/OFL.txt) · [设计约定](DESIGN.md) · [更新记录](https://foliata.github.io/yaka/#/changelog)

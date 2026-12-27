@@ -57,7 +57,7 @@ func build() error {
 			return err
 		}
 	}
-	for _, src := range []string{"data/versions.js", "data/fonts/OFL.txt"} {
+	for _, src := range []string{"data/fonts/OFL.txt"} {
 		dest := filepath.Join(stage, src)
 		if err = os.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 			return err
@@ -69,6 +69,18 @@ func build() error {
 		if err = os.WriteFile(dest, b, 0644); err != nil {
 			return err
 		}
+	}
+	// Emit dist/data/versions.js (backward-compatible for old installed clients) from data/versions.json.
+	versionsJSON, err := os.ReadFile("data/versions.json")
+	if err != nil {
+		return err
+	}
+	if err = os.MkdirAll(filepath.Join(stage, "data"), 0755); err != nil {
+		return err
+	}
+	versionsJS := append([]byte("window.RU_ZH_VERSIONS = "), append(versionsJSON, ';', '\n')...)
+	if err = os.WriteFile(filepath.Join(stage, "data", "versions.js"), versionsJS, 0644); err != nil {
+		return err
 	}
 	cmd := exec.Command("go", "build", "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", filepath.Join(stage, "yaka.wasm"), ".")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
@@ -84,7 +96,7 @@ func build() error {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/public/sw.js", "web/public/tango-audio.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err

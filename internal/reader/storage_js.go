@@ -5,8 +5,6 @@ import (
 	"net/url"
 	"strings"
 	"syscall/js"
-
-	"github.com/egoist/mygo"
 )
 
 // A browser can deny storage or run out of quota. Surface the failure to the learner.
@@ -41,34 +39,6 @@ func save(key string, data []byte) (err error) {
 }
 
 func openExternal(link string) { js.Global().Call("open", link, "_blank", "noopener") }
-
-const canSpeak = true
-
-// speak plays the recording, and falls back to the browser's voice when the
-// recording does not start in time. done runs once the sound is over.
-func speak(text, audio string, done func(), w *mygo.Window) {
-	js.Global().Call("yakaSpeak", audio, text)
-	stopListening()
-	var end js.Func
-	end = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if args[0].Get("detail").Get("state").String() == "ended" {
-			w.Update(func() { stopListening(); done() })
-		}
-		return nil
-	})
-	js.Global().Call("addEventListener", "tangoaudio", end)
-	listening = end
-}
-
-var listening js.Func
-
-func stopListening() {
-	if listening.Truthy() {
-		js.Global().Call("removeEventListener", "tangoaudio", listening)
-		listening.Release()
-		listening = js.Func{}
-	}
-}
 
 // printPage hands a page to the browser's print dialog.
 func printPage(html string) { js.Global().Call("yakaPrint", html) }

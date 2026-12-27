@@ -269,7 +269,7 @@ func (a *App) lemmas(c *ui.Context, card study.Card) {
 	seen := map[string]bool{}
 	for i, t := range tokens(card) {
 		word := strings.Trim(study.Normalize(t.text), ".,!?;:«»\"()—–")
-		entries := a.library.Usage[word]
+		entries := a.library.UsageOf(word)
 		if len(entries) == 0 || seen[word] {
 			continue
 		}

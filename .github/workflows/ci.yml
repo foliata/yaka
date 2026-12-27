@@ -26,7 +26,7 @@ jobs:
           if ! git rev-parse "$base" >/dev/null 2>&1; then base="$(git rev-list --max-parents=0 HEAD | tail -1)"; fi
           files=$(git diff --name-only "$base" HEAD || true)
           echo "$files"
-          if echo "$files" | grep -Eq '^(web/|data/|cmd/|internal/|tests/|scripts/|.*\.go|go.mod|go.sum)'; then
+          if echo "$files" | grep -Eq '^(web/|data/|cmd/|internal/|tests/|.*\.go|go.mod|go.sum)'; then
             echo "ui=true" >> "$GITHUB_OUTPUT"
           else
             echo "ui=false" >> "$GITHUB_OUTPUT"
@@ -36,19 +36,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: npm run check
-      - name: JavaScript syntax checks
-        run: for file in web/public/*.js scripts/*.js scripts/*.mjs; do node --check "$file"; done
+      - name: Build site and run all Go tests
+        run: |
+          go vet ./...
+          go run ./cmd/site
+          go test -count=1 ./...
       - name: Verify course counts and current version
         run: |
-          node scripts/build-version-data.js
-          git diff --exit-code data/deploy.js
+          go run ./cmd/yaka versions
+          git diff --exit-code data/deploy.json
 
   browser:
     needs: changes
@@ -62,7 +61,7 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - run: npm run build
+      - run: go run ./cmd/site
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:

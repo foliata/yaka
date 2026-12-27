@@ -1,7 +1,6 @@
 package study
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"slices"
@@ -15,14 +14,14 @@ func TestCourseCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../data/deploy.js")
+	raw, err := os.ReadFile("../../data/deploy.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var deploy struct {
 		Counts struct{ Words, Grammar, Translations int }
 	}
-	if err := json.NewDecoder(bytes.NewReader(raw[bytes.IndexByte(raw, '{'):])).Decode(&deploy); err != nil {
+	if err := json.Unmarshal(raw, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	counts := map[string]int{}
