@@ -93,7 +93,7 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 		ui.Row(c).Height(headerHeight).Padding(0, railEdge+12).AlignItems(ui.Center).Gap(12).Children(func() {
 			a.barTitle(c, l, !left)
 			if ui.ButtonBase(c).Label("返回").Gap(12).Height(actionHeight).Children(func() {
-				ui.Image(c, a.logo).Size(36, 36)
+				image(c, a.logo).Size(36, 36)
 				ui.Text(c, "Yaka").Bold().FontSize(18)
 			}).Clicked() || a.key(c, ui.KeyEscape) {
 				a.back()

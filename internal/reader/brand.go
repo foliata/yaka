@@ -1,13 +1,10 @@
 package reader
 
 import (
-	"io/fs"
-
 	"github.com/egoist/mygo/ui"
 )
 
 type cinema struct {
-	assets          fs.FS
 	scroll          ui.ScrollState
 	movie           *ui.VideoPlayer
 	still           *ui.Bitmap
@@ -19,7 +16,7 @@ func (b *cinema) close() {
 	if b.movie != nil {
 		b.movie.Close()
 	}
-	*b = cinema{assets: b.assets}
+	*b = cinema{}
 }
 
 func (a *App) play(opening bool) {
@@ -59,9 +56,7 @@ func (a *App) about(c *ui.Context) {
 	if layout != b.layout {
 		b.close()
 		b.layout = layout
-		if data, err := fs.ReadFile(b.assets, "web/public/icons/film/table-"+layout+".webp"); err == nil {
-			b.still, _ = ui.DecodeBitmap(data)
-		}
+		a.picture("film/table-"+layout+".webp", &b.still)
 		if !c.Preferences().ReduceMotion && !saveData() {
 			a.play(true)
 		}
@@ -129,7 +124,7 @@ func (a *App) about(c *ui.Context) {
 		})
 		ui.Row(c).Absolute().ZIndex(2).Top(12).Left(inset).Right(inset).AlignItems(ui.Center).Gap(12).Children(func() {
 			if ui.ButtonBase(c).Label("返回").Height(actionHeight).Gap(8).Children(func() {
-				ui.Image(c, a.logo).Size(32, 32)
+				image(c, a.logo).Size(32, 32)
 				ui.Text(c, "Yaka").FontSize(18).Bold().TextColor(theme.Surface)
 			}).Clicked() {
 				a.back()

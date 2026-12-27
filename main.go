@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"io/fs"
 	"log"
 
@@ -10,10 +9,6 @@ import (
 	"github.com/foliata/yaka/internal/reader"
 	"github.com/foliata/yaka/internal/study"
 )
-
-//go:embed data/library.yaka web/public/icons/film/table-*.webp
-//go:embed web/public/icons/icon-192.png web/public/icons/scenes/*.webp data/fonts/literata-cyrillic.ttf
-var assets embed.FS
 
 func main() {
 	data, err := fs.Sub(assets, "data")

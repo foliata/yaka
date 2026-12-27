@@ -145,6 +145,7 @@ const yakaFirst = (() => {
   const painted = Promise.resolve(ready).catch(() => { box.hidden = true; loading.hidden = false; });
   return {
     painted,
+    home: () => !lesson && box.className === '' && !box.hidden,
     // From here on the app has read what was noted.
     close() { closed = true; removeEventListener('keydown', keys); },
     remove() { box.remove(); },

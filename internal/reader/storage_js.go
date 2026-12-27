@@ -2,9 +2,12 @@ package reader
 
 import (
 	"fmt"
+	goimage "image"
 	"net/url"
 	"strings"
 	"syscall/js"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // A browser can deny storage or run out of quota. Surface the failure to the learner.
@@ -54,6 +57,45 @@ func keepFirst(path string) {
 	if keep := js.Global().Get("yakaKeep"); keep.Truthy() {
 		keep.Invoke(path)
 	}
+}
+
+// The launcher has loaded the font before the program starts, for the first screen.
+func (a *App) registerFont() error { return nil }
+
+var picturesAsked = map[**ui.Bitmap]string{}
+
+// picture has the browser decode one of the app's pictures, once. The launcher keeps
+// the ones the first page needs at hand; any other shows up a moment later.
+func (a *App) picture(name string, dst **ui.Bitmap) {
+	if *dst != nil || picturesAsked[dst] == name {
+		return
+	}
+	picturesAsked[dst] = name
+	use := func(data js.Value) {
+		if !data.Truthy() {
+			return
+		}
+		img := goimage.NewNRGBA(goimage.Rect(0, 0, data.Get("width").Int(), data.Get("height").Int()))
+		js.CopyBytesToGo(img.Pix, data.Get("data"))
+		*dst = ui.NewBitmap(img)
+	}
+	pictures := js.Global().Get("yakaPictures")
+	if ready := pictures.Get("ready").Get(name); ready.Truthy() {
+		use(ready)
+		pictures.Get("ready").Delete(name)
+		return
+	}
+	var done js.Func
+	done = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		done.Release()
+		a.Window.Update(func() {
+			if picturesAsked[dst] == name {
+				use(args[0])
+			}
+		})
+		return nil
+	})
+	pictures.Call("load", name).Call("then", done)
 }
 
 func canInstall() bool { return js.Global().Get("yakaInstall").Truthy() }

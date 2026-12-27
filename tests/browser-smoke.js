@@ -245,6 +245,11 @@ function watch(target, label) {
       await page.evaluate(() => localStorage.getItem('yaka-early-v1') === null), JSON.stringify(handed && handed.progress));
     await page.keyboard.press('2');
     check('接手后继续评分', await poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yaka-study-v2')).last.Index === 4)));
+    await page.waitForSelector('#mygo-access [aria-label="显示答案"]', { state: 'attached' });
+    const spoken = () => page.evaluate(() => document.querySelector('#mygo-access').textContent);
+    const before = await spoken();
+    await page.dispatchEvent('#mygo-access [aria-label="显示答案"]', 'click');
+    check('读屏软件能读到卡片并按下按钮', /[а-я]{3}/.test(before) && await poll(() => page.evaluate(() => !!document.querySelector('#mygo-access [aria-label="记得"]')), 3000), before.slice(0, 80));
     await page.goto(base + 'study');
     await page.waitForFunction(() => !document.querySelector('#first'));
     await fresh.close();

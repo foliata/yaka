@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/klauspost/compress/zstd"
 )
 
 // TestBuiltSite ports the dist/ deployment & version invariants from tests/check-site.js.
@@ -17,17 +20,24 @@ func TestBuiltSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	dist := filepath.Join(root, "dist")
-	if _, err := os.Stat(filepath.Join(dist, "yaka.wasm")); err != nil {
+	packed, err := os.Open(filepath.Join(dist, "yaka.wasm.zst"))
+	if err != nil {
 		t.Skip("dist/ not built yet; run `go run ./cmd/site` first")
 	}
+	defer packed.Close()
 
 	// 1. Valid WASM magic header (\0asm\x01\x00\x00\x00).
-	wasm, err := os.ReadFile(filepath.Join(dist, "yaka.wasm"))
+	dec, err := zstd.NewReader(packed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dec.Close()
+	wasm, err := io.ReadAll(dec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(wasm, []byte{0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00}) {
-		t.Fatal("dist/yaka.wasm is not a valid WebAssembly binary")
+		t.Fatal("dist/yaka.wasm.zst does not hold a WebAssembly binary")
 	}
 
 	// 2. All HTML bookmarks serve the identical MyGo launcher referencing yaka.wasm.
@@ -35,8 +45,8 @@ func TestBuiltSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(launcher, []byte("yaka.wasm")) {
-		t.Fatal("launcher missing yaka.wasm")
+	if !bytes.Contains(launcher, []byte("yakaProgram(")) {
+		t.Fatal("launcher does not load the program")
 	}
 	if bytes.Contains(launcher, []byte("tango-audio.js")) {
 		t.Fatal("launcher still references removed tango-audio.js")
@@ -62,7 +72,7 @@ func TestBuiltSite(t *testing.T) {
 		}
 	}
 	slices.Sort(jsFiles)
-	wantJS := []string{"sw.js", "wasm_exec.js"}
+	wantJS := []string{"program.js", "sw.js", "wasm_exec.js"}
 	if !slices.Equal(jsFiles, wantJS) {
 		t.Errorf("dist/*.js = %v, want %v", jsFiles, wantJS)
 	}

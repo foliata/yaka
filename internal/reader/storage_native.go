@@ -4,6 +4,7 @@ package reader
 
 import (
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 var configDir = os.UserConfigDir
@@ -42,6 +44,24 @@ func save(key string, data []byte) error {
 }
 
 func keepFirst(string) {}
+
+func (a *App) registerFont() error {
+	font, err := fs.ReadFile(a.assets, "data/fonts/literata-cyrillic.ttf")
+	if err != nil {
+		return err
+	}
+	return ui.RegisterFont(font, russian)
+}
+
+// picture decodes one of the app's pictures, once.
+func (a *App) picture(name string, dst **ui.Bitmap) {
+	if *dst != nil {
+		return
+	}
+	if b, err := fs.ReadFile(a.assets, "web/public/icons/"+name); err == nil {
+		*dst, _ = ui.DecodeBitmap(b)
+	}
+}
 
 func drop(key string) {
 	if dir, err := configDir(); err == nil {

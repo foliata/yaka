@@ -20,7 +20,7 @@ func main() {
 	addr := flag.String("serve", "", "serve the built site on this address")
 	alpha := flag.String("alpha", "", "build the alpha preview, labelled with this text (branch@commit)")
 	flag.Parse()
-	if err := build(*alpha); err != nil {
+	if err := build(*alpha, *addr == ""); err != nil {
 		log.Fatal(err)
 	}
 	if *addr != "" {
@@ -34,7 +34,7 @@ func main() {
 	}
 }
 
-func build(alpha string) error {
+func build(alpha string, small bool) error {
 	var pkg struct{ Version string }
 	b, err := os.ReadFile("package.json")
 	if err != nil {
@@ -83,10 +83,35 @@ func build(alpha string) error {
 	if err = os.WriteFile(filepath.Join(stage, "data", "versions.js"), versionsJS, 0644); err != nil {
 		return err
 	}
-	cmd := exec.Command("go", "build", "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", filepath.Join(stage, "yaka.wasm"), ".")
+	// The path ends up inside the program, so it stays the same from build to build.
+	work := ".site-work"
+	if err = os.RemoveAll(work); err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	modfile, err := patchedMyGo(work)
+	if err != nil {
+		return err
+	}
+	program := filepath.Join(work, "yaka.wasm")
+	cmd := exec.Command("go", "build", "-modfile="+modfile, "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", program, ".")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	cmd.Stderr = os.Stderr
 	if err = cmd.Run(); err != nil {
+		return err
+	}
+	if err = pack(program, filepath.Join(stage, "yaka.wasm.zst"), small); err != nil {
+		return err
+	}
+	var unpack []byte
+	for _, file := range []string{"web/zstd/fzstd.js", "web/program.js"} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		unpack = append(append(unpack, b...), ";\n"...)
+	}
+	if err = os.WriteFile(filepath.Join(stage, "program.js"), unpack, 0644); err != nil {
 		return err
 	}
 	loader, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "lib/wasm/wasm_exec.js"))
@@ -97,7 +122,7 @@ func build(alpha string) error {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{program, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err

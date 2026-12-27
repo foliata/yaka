@@ -28,6 +28,24 @@ addEventListener('beforeinstallprompt', event => { event.preventDefault(); windo
 addEventListener('appinstalled', () => { window.yakaInstall = null; });
 window.yakaKeep = path => { if (!window.Capacitor) yakaFirst.keep(path); };
 window.yakaFetch = address => fetch(address, {cache: 'no-store'}).then(res => res.ok ? res.text() : '');
+// The browser decodes the app's pictures (internal/reader/storage_js.go).
+window.yakaPictures = {
+  ready: {},
+  first() { return ['icon-192.png', ...(yakaFirst.home() ? ['scenes/moscow.webp', 'scenes/neva.webp', 'scenes/birches.webp'] : [])]; },
+  async load(name, keep) {
+    try {
+      const picture = new Image();
+      picture.src = 'icons/' + name;
+      await picture.decode();
+      const canvas = Object.assign(document.createElement('canvas'), {width: picture.naturalWidth, height: picture.naturalHeight});
+      const pen = canvas.getContext('2d', {willReadFrequently: true});
+      pen.drawImage(picture, 0, 0);
+      const data = pen.getImageData(0, 0, canvas.width, canvas.height);
+      if (keep) this.ready[name] = data;
+      return data;
+    } catch { return null; }
+  },
+};
 window.yakaPrint = html => {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
@@ -47,17 +65,22 @@ window.yakaPrint = html => {
       script.onerror = () => fail(new Error('wasm_exec.js'));
       document.head.append(script);
     });
-    const url = 'yaka.wasm?v={{.Rev}}';
-    const load = async () => {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(res.statusText);
-      return res;
-    };
-    const compiled = WebAssembly.compileStreaming
-      ? WebAssembly.compileStreaming(load()).catch(async () => WebAssembly.compile(await (await load()).arrayBuffer()))
-      : load().then(res => res.arrayBuffer()).then(WebAssembly.compile);
+    const unzip = new Promise((done, fail) => {
+      const script = document.createElement('script');
+      script.src = 'program.js?v={{.Rev}}';
+      script.onload = done;
+      script.onerror = () => fail(new Error('program.js'));
+      document.head.append(script);
+    });
+    const compiled = unzip.then(async () => {
+      try {
+        if (WebAssembly.compileStreaming) return await WebAssembly.compileStreaming(yakaProgram('{{.Rev}}'));
+      } catch (error) { console.warn(error); }
+      return WebAssembly.compile(await (await yakaProgram('{{.Rev}}')).arrayBuffer());
+    });
     compiled.catch(() => {});
     await runtime;
+    await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
     const go = new Go();
     const instance = await WebAssembly.instantiate(await compiled, go.importObject);
     // Let the tap just made show before the program takes the page over.
@@ -69,10 +92,10 @@ window.yakaPrint = html => {
       document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
     }
     // Registered once the course is in, or the worker would fetch it a second time alongside.
-    if (offline) {
+    if (offline) Promise.resolve(yakaProgram.saved).then(() => {
       navigator.serviceWorker.register('./sw.js');
       navigator.serviceWorker.ready.then(() => yakaFirst.keepLast());
-    }
+    });
     await running;
   } catch (error) { console.error(error); }
   loading.querySelector('span').textContent = '课本未能加载，请检查网络。';
