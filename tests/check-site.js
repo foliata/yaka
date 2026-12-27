@@ -313,7 +313,7 @@ check('所有旧书签只加载同一份 MyGo 应用', fs.readdirSync(dist).filt
   fs.readFileSync(path.join(dist, f), 'utf8') === launcher));
 check('站点只部署运行时脚本', fs.readdirSync(dist).filter(f => f.endsWith('.js')).sort().join() === 'sw.js,tango-audio.js,wasm_exec.js');
 check('教材及索引已打包，站点只附版本和授权', fs.readdirSync(path.join(dist, 'data')).sort().join() === 'fonts,versions.js');
-check('PWA 从首页启动', JSON.parse(fs.readFileSync(path.join(dist, 'manifest.webmanifest'))).start_url === './');
+check('PWA 从学习首页启动', JSON.parse(fs.readFileSync(path.join(dist, 'manifest.webmanifest'))).start_url === './study');
 check('应用与更新记录版本一致', versions.current === require('../mygo.json').version && versions.current === require('../package.json').version);
 check('品牌录屏', ['mp4','webp'].every(ext => fs.statSync(path.join(base,'docs/brand/yaka.' + ext)).size > 0));
 console.log(failures ? ('FAILED: ' + failures) : 'ALL PASS');

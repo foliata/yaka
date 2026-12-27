@@ -84,7 +84,17 @@ func initialURL() *url.URL {
 	return u
 }
 
-func canonicalURL(path string) { js.Global().Get("history").Call("replaceState", nil, "", "./#"+path) }
+// canonicalURL files a page under /study: the bare address belongs to the brand page.
+func canonicalURL(path string) {
+	history := js.Global().Get("history")
+	history.Call("replaceState", history.Get("state"), "", "study#"+path)
+}
+
+// installed reports whether Yaka runs as an app, which always opens on the desk.
+func installed() bool {
+	return js.Global().Get("Capacitor").Truthy() ||
+		js.Global().Call("matchMedia", "(display-mode: standalone)").Get("matches").Bool()
+}
 func saveData() bool {
 	connection := js.Global().Get("navigator").Get("connection")
 	return connection.Truthy() && connection.Get("saveData").Truthy()

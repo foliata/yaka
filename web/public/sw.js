@@ -27,7 +27,7 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   url.hash = '';
   const file = url.href.slice(scope.length).split('?')[0];
-  const navigation = request.mode === 'navigate' && (file === '' || file.endsWith('.html'));
+  const navigation = request.mode === 'navigate' && (file === '' || file === 'study' || file.endsWith('.html'));
   if (!navigation && !assets.includes(request.url.slice(scope.length))) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);

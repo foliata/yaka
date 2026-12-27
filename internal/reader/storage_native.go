@@ -105,6 +105,7 @@ func install()         {}
 
 func initialURL() *url.URL     { return &url.URL{} }
 func canonicalURL(path string) {}
+func installed() bool          { return true }
 func saveData() bool           { return false }
 func device() int {
 	if runtime.GOOS == "windows" {

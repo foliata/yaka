@@ -196,6 +196,8 @@ func (a *App) back() {
 	}
 	if a.router.CanGoBack() {
 		a.router.Back()
+	} else if a.router.Path() == "/about" {
+		a.leaveBrand()
 	} else {
 		a.router.Replace("/")
 	}

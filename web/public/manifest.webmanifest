@@ -2,7 +2,8 @@
   "name": "Yaka",
   "short_name": "Yaka",
   "description": "Yaka — 跟着《大学俄语》学单词、词组、语法与课文",
-  "start_url": "./",
+  "id": "/yaka/",
+  "start_url": "./study",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f6f4f1",
@@ -30,7 +31,7 @@
     {
       "name": "单词卡",
       "short_name": "单词",
-      "url": "./#/book/3/words",
+      "url": "./study#/book/3/words",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -42,7 +43,7 @@
     {
       "name": "词组卡",
       "short_name": "词组",
-      "url": "./#/book/3/phrases",
+      "url": "./study#/book/3/phrases",
       "icons": [
         {
           "src": "icons/icon-192.png",
@@ -54,7 +55,7 @@
     {
       "name": "语法卡",
       "short_name": "语法",
-      "url": "./#/book/3/grammar",
+      "url": "./study#/book/3/grammar",
       "icons": [
         {
           "src": "icons/icon-192.png",

@@ -18,8 +18,11 @@ func (a *App) initialRoute() string {
 	if strings.HasPrefix(u.Fragment, "/") {
 		return "/"
 	}
+	if strings.HasSuffix(u.Path, "/") && u.RawQuery == "" && !installed() {
+		return "/about"
+	}
 	route := a.bookmark(u)
-	if route != "/" || strings.HasSuffix(u.Path, ".html") {
+	if route != "/" || path.Base(u.Path) != "study" {
 		canonicalURL(route)
 	}
 	return route
@@ -158,7 +161,7 @@ func (a *App) download(c *ui.Context) {
 					install()
 				}
 			} else if primary(c, "打开 Yaka 网页版").Height(heroHeight).Clicked() {
-				openExternal("https://foliata.github.io/yaka/")
+				openExternal("https://foliata.github.io/yaka/study")
 			}
 			caption(c, "安卓在浏览器菜单里选「安装应用」。iPhone 用 Safari 打开，点分享按钮，选「添加到主屏幕」。联网打开过一次就能离线学。")
 		}
