@@ -64,6 +64,8 @@ go run .
 
 网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。下面的 npm 脚本使用 Node.js 20+。
 
+`main` 分支只接受 Pull Request：先在分支上提交、开 PR，再合并；不能直接推送、force push 或删除。仓库不使用 CI，提交前在本地运行 `npm run check`。
+
 | 命令 | 用途 |
 | --- | --- |
 | `go tool mygo build` | 为当前平台打包原生应用到 `build/` |
