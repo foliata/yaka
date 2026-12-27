@@ -77,7 +77,7 @@ go run .
 ## 发版
 
 - **稳定版**　每天凌晨 04:30（北京时间，GitHub 可能晚半小时左右）由 [Daily release](.github/workflows/deploy.yml) 从 `main` 发到 [foliata.github.io/yaka](https://foliata.github.io/yaka/)。`main` 没有新提交就跳过。合并 PR 不会上线，当天要补发就手动运行这个工作流。
-- **alpha**　任何分支每次推送都由 [Alpha](.github/workflows/alpha.yml) 检查，再发布到 [foliata.github.io/yaka-alpha](https://foliata.github.io/yaka-alpha/)。地址只有一个，显示最后推送的提交，网页标题写着分支和提交号。学习进度与正式站分开保存。应用里的「检查更新」、教材 PDF 和网页版链接仍指向正式站。
+- **alpha**　任何分支每次推送都由 [Alpha](.github/workflows/alpha.yml) 检查，通过后由 [foliata/yaka-alpha](https://github.com/foliata/yaka-alpha) 定时取走，发布到 [foliata.github.io/yaka-alpha](https://foliata.github.io/yaka-alpha/)，不想等就在那边手动运行 Build alpha。地址只有一个，显示最近一次通过检查的提交，网页标题写着分支和提交号。学习进度与正式站分开保存。应用里的「检查更新」、教材 PDF 和网页版链接仍指向正式站。
 - **版本号**　用发版当天的日期，如 `2026.12.27`，同一天再发加后缀，如 `2026.12.27.1`。`2.22.1` 等旧版本排在日期版本之前。
 - **更新记录**　写进 `data/next-release.txt`，第一行标题，以后每行一条，随 PR 合并，发版后自动清除。没有这个文件时用提交标题，略过 `chore`、`ci`、`docs`、`refactor`、`test` 等维护提交。
 

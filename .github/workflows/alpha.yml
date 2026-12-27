@@ -1,7 +1,7 @@
 name: Alpha
 
-# 每次提交都检查，再请 foliata/yaka-alpha 构建这个提交，发布到 https://foliata.github.io/yaka-alpha/ 。
-# 预览地址只有一个，显示最后推送的提交。正式站只由 Daily release 更新。
+# 每次提交都构建并检查。foliata/yaka-alpha 每隔几分钟取最近一次通过的推送，
+# 发布到 https://foliata.github.io/yaka-alpha/ 。正式站只由 Daily release 更新。
 on:
   push:
     branches: ['**']
@@ -26,30 +26,3 @@ jobs:
         with:
           go-version-file: go.mod
       - run: npm run check
-
-  # 单独一个 job：分支上的代码不会和部署密钥同处一台机器
-  publish:
-    needs: check
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    concurrency:
-      group: alpha-publish
-      cancel-in-progress: false
-    environment:
-      name: alpha
-      url: https://foliata.github.io/yaka-alpha/
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          repository: foliata/yaka-alpha
-          ssh-key: ${{ secrets.ALPHA_DEPLOY_KEY }}
-      - name: Request the build
-        run: |
-          jq -n --arg branch "$GITHUB_REF_NAME" --arg commit "$GITHUB_SHA" '{$branch, $commit}' > build.json
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add build.json
-          git diff --cached --quiet && exit 0
-          git commit -m "build: $GITHUB_REF_NAME@${GITHUB_SHA::7}"
-          git push
