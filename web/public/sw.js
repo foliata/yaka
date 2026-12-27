@@ -2,7 +2,7 @@ const scope = self.registration.scope;
 const prefix = 'yaka-mygo-' + scope + '-';
 const version = '{{.}}';
 const cacheName = prefix + version;
-const assets = ['index.html', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
+const assets = ['', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',
   'wasm_exec.js?v=' + version, 'tango-audio.js?v=' + version, 'yaka.wasm?v=' + version];
 
@@ -31,7 +31,7 @@ self.addEventListener('fetch', event => {
   if (!navigation && !assets.includes(request.url.slice(scope.length))) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
-    const hit = await cache.match(navigation ? new URL('index.html', scope) : request);
+    const hit = await cache.match(navigation ? scope : request);
     return hit || fetch(request);
   })());
 });
