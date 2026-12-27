@@ -1,7 +1,6 @@
 package study
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"slices"
@@ -15,14 +14,14 @@ func TestCourseCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile("../../data/deploy.js")
+	raw, err := os.ReadFile("../../data/deploy.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var deploy struct {
 		Counts struct{ Words, Grammar, Translations int }
 	}
-	if err := json.NewDecoder(bytes.NewReader(raw[bytes.IndexByte(raw, '{'):])).Decode(&deploy); err != nil {
+	if err := json.Unmarshal(raw, &deploy); err != nil {
 		t.Fatal(err)
 	}
 	counts := map[string]int{}
@@ -56,6 +55,14 @@ func TestCourseCoverage(t *testing.T) {
 			if !slices.IsSortedFunc(list, func(x, y *Lesson) int { return x.Number() - y.Number() }) {
 				t.Errorf("%s %s: lessons out of order", book.Title, module)
 			}
+		}
+	}
+	for id, want := range map[string]string{
+		"b1-1": "/book/1/phrases/1", "b1-18": "/book/1/phrases/18",
+		"b2-12": "/book/2/phrases/12", "lesson12": "/book/3/phrases/12", "lesson13": "/deck/lesson13",
+	} {
+		if got := DeckPath(id); got != want {
+			t.Errorf("DeckPath(%q) = %q, want %q", id, got, want)
 		}
 	}
 	t.Log(counts)

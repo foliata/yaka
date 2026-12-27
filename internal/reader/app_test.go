@@ -110,7 +110,7 @@ func TestStudyAndResume(t *testing.T) {
 		t.Fatal(view.Texts())
 	}
 	click("返回")
-	if !view.HasText("蓝色的眼睛") || !view.HasText("2 / 57") {
+	if !view.HasText("蓝色的眼睛") || !view.HasText(pos(2, lib.ByPath["/book/3/phrases/1"])) {
 		t.Fatal(view.Texts())
 	}
 }
@@ -280,12 +280,12 @@ func TestCardLayoutAndNavigation(t *testing.T) {
 		view.Frame()
 		click("第 1 课 · 外貌与性格")
 		click("第 2 课 · 性格与生活")
-		if !view.HasText("1 / 27") {
+		if !view.HasText(pos(1, lib.ByPath["/book/3/phrases/2"])) {
 			t.Fatal(view.Texts())
 		}
 		click("第 2 课 · 性格与生活")
 		click("第 1 课 · 外貌与性格")
-		if !view.HasText("4 / 57") {
+		if !view.HasText(pos(4, lib.ByPath["/book/3/phrases/1"])) {
 			t.Fatal(view.Texts())
 		}
 	}

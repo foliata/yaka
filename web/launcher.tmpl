@@ -21,7 +21,6 @@ html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,s
 <div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
 <div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
 <script src="wasm_exec.js?v={{.}}"></script>
-<script src="tango-audio.js?v={{.}}"></script>
 <script>
 if ('serviceWorker' in navigator && !window.Capacitor) {
   const known = !!navigator.serviceWorker.controller;
@@ -32,14 +31,6 @@ if ('serviceWorker' in navigator && !window.Capacitor) {
 }
 addEventListener('beforeinstallprompt', event => { event.preventDefault(); window.yakaInstall = event; });
 addEventListener('appinstalled', () => { window.yakaInstall = null; });
-// A recording that does not start within a few seconds gives way to the browser's voice.
-let waiting = 0;
-addEventListener('tangoaudio', event => { if (event.detail.state === 'playing') clearTimeout(waiting); });
-window.yakaSpeak = (audio, text) => {
-  clearTimeout(waiting);
-  tangoSpeak(audio, text, 'ru-RU');
-  if (audio) waiting = setTimeout(() => tangoSpeak('', text, 'ru-RU'), 4500);
-};
 window.yakaFetch = address => fetch(address, {cache: 'no-store'}).then(res => res.ok ? res.text() : '');
 window.yakaPrint = html => {
   const frame = document.createElement('iframe');
@@ -52,9 +43,21 @@ window.yakaPrint = html => {
   const loading = document.getElementById('loading');
   try {
     const go = new Go();
-    const response = await fetch('yaka.wasm?v={{.}}');
-    if (!response.ok) throw new Error(response.statusText);
-    const result = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
+    const url = 'yaka.wasm?v={{.}}';
+    let result;
+    if (WebAssembly.instantiateStreaming) {
+      try {
+        result = await WebAssembly.instantiateStreaming(fetch(url), go.importObject);
+      } catch {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(res.statusText);
+        result = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
+      }
+    } else {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(res.statusText);
+      result = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
+    }
     const running = go.run(result.instance);
     if (document.querySelector('#mygo canvas')) loading.remove();
     await running;
