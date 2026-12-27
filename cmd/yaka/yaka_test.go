@@ -52,6 +52,15 @@ func TestCompareSemver(t *testing.T) {
 	if compareSemver("1.2.3", "1.2.4") >= 0 {
 		t.Fatal("1.2.3 must sort before 1.2.4")
 	}
+	order := []string{"2.9.99", "2.22.1", "2026.12.27", "2026.12.27.1", "2026.12.27.2", "2026.12.28", "2027.01.01"}
+	for i := 1; i < len(order); i++ {
+		if compareSemver(order[i-1], order[i]) >= 0 || androidVersionCode(order[i-1]) >= androidVersionCode(order[i]) {
+			t.Errorf("%s must sort before %s", order[i-1], order[i])
+		}
+	}
+	if code := androidVersionCode("2099.12.31.9"); code > 2100000000 {
+		t.Errorf("version code %d exceeds Android's limit", code)
+	}
 }
 
 func TestBuildUsageFormsJS(t *testing.T) {

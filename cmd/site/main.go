@@ -18,8 +18,9 @@ import (
 
 func main() {
 	addr := flag.String("serve", "", "serve the built site on this address")
+	alpha := flag.String("alpha", "", "build the alpha preview, labelled with this text (branch@commit)")
 	flag.Parse()
-	if err := build(); err != nil {
+	if err := build(*alpha); err != nil {
 		log.Fatal(err)
 	}
 	if *addr != "" {
@@ -33,7 +34,7 @@ func main() {
 	}
 }
 
-func build() error {
+func build(alpha string) error {
 	var pkg struct{ Version string }
 	b, err := os.ReadFile("package.json")
 	if err != nil {
@@ -103,6 +104,7 @@ func build() error {
 		}
 		hash.Write(data)
 	}
+	hash.Write([]byte(alpha))
 	revision := fmt.Sprintf("%x", hash.Sum(nil)[:10])
 	for _, src := range []string{"web/launcher.tmpl", "web/public/sw.js"} {
 		t, err := template.ParseFiles(src)
@@ -113,15 +115,34 @@ func build() error {
 		if err = t.Execute(&out, revision); err != nil {
 			return err
 		}
+		page := out.String()
 		names := []string{"sw.js"}
 		if src == "web/launcher.tmpl" {
+			if alpha != "" {
+				if page, err = alphaLauncher(page, alpha); err != nil {
+					return err
+				}
+			}
 			// Old bookmarks boot the same binary. Go translates their paths and query parameters.
 			names = strings.Fields("index.html study.html home.html learn.html book.html hub.html modules.html unit.html words.html grammar.html translations.html texts.html plan.html sources.html brand.html download.html changelog.html single.html")
 		}
 		for _, name := range names {
-			if err = os.WriteFile(filepath.Join(stage, name), []byte(out.String()), 0644); err != nil {
+			if err = os.WriteFile(filepath.Join(stage, name), []byte(page), 0644); err != nil {
 				return err
 			}
+		}
+	}
+	if alpha != "" {
+		path := filepath.Join(stage, "manifest.webmanifest")
+		manifest, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if manifest, err = alphaManifest(manifest); err != nil {
+			return err
+		}
+		if err = os.WriteFile(path, manifest, 0644); err != nil {
+			return err
 		}
 	}
 	previous := stage + "-old"

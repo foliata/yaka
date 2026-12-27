@@ -173,11 +173,9 @@ func syncDeployJSON(lib *study.Library, versionsPath, deployPath string) error {
 	if raw, err := os.ReadFile(deployPath); err == nil {
 		_ = json.Unmarshal(raw, &df)
 	}
-	if df.Web == "" {
-		df.Web = vf.Current
-	}
-	df.App = vf.Current
-	df.AppAt = vf.Versions[0].Date
+	// The daily release ships site and apps together.
+	df.App, df.Web = vf.Current, vf.Current
+	df.AppAt, df.WebAt = vf.Versions[0].Date, vf.Versions[0].Date
 	df.Counts = computeDeployCounts(lib)
 	return writeJSONPretty(deployPath, df)
 }
@@ -222,7 +220,8 @@ func loadLibraryCurrent() (*study.Library, error) {
 	return study.Load(os.DirFS("data"))
 }
 
-// compareSemver compares dotted numeric version strings.
+// compareSemver compares dotted numeric versions. Old semver releases (2.22.1) sort before
+// dated ones (2026.12.27), whose fourth part counts further releases on the same day.
 func compareSemver(a, b string) int {
 	pa := parseSemver(a)
 	pb := parseSemver(b)
@@ -230,9 +229,9 @@ func compareSemver(a, b string) int {
 }
 
 func parseSemver(v string) []int {
-	out := make([]int, 3)
+	out := make([]int, 4)
 	n := 0
-	for i := 0; i < len(v) && n < 3; i++ {
+	for i := 0; i < len(v) && n < 4; i++ {
 		if v[i] == '.' {
 			n++
 			continue
