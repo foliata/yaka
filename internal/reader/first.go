@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
 )
 
@@ -269,4 +270,18 @@ func (a *App) resumeEarly() {
 	if e.Sheet != "" {
 		a.openSheet(e.Sheet)
 	}
+}
+
+// FirstColors hands the app's colors to web/first.css.
+func FirstColors() string {
+	var b strings.Builder
+	b.WriteString(":root{")
+	for _, c := range []struct {
+		name  string
+		color ui.Color
+	}{{"canvas", canvas}, {"text", theme.Text}, {"stress", stressColor}, {"muted", theme.TextMuted}, {"fill", fill}, {"accent", theme.Accent}, {"surface", theme.Surface}, {"film", filmDark}} {
+		fmt.Fprintf(&b, "--%s:#%02x%02x%02x;", c.name, c.color.R, c.color.G, c.color.B)
+	}
+	b.WriteString("}\n")
+	return b.String()
 }

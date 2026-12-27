@@ -50,7 +50,7 @@ func firstScreen(stage, revision string) (page, error) {
 	if err != nil {
 		return p, err
 	}
-	p.CSS = string(css)
+	p.CSS = reader.FirstColors() + string(css)
 	t, err := template.ParseFiles("web/first.js")
 	if err != nil {
 		return p, err
