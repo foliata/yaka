@@ -101,7 +101,7 @@ func DeckPath(id string) string {
 	for _, kind := range []struct {
 		prefix, path string
 		count        int
-	}{{"lesson", "/book/3/phrases/", 10}, {"b2-", "/book/2/phrases/", 12}} {
+	}{{"lesson", "/book/3/phrases/", 12}, {"b2-", "/book/2/phrases/", 12}, {"b1-", "/book/1/phrases/", 18}} {
 		number, ok := strings.CutPrefix(id, kind.prefix)
 		n, err := strconv.Atoi(number)
 		if ok && err == nil && n > 0 && n <= kind.count && strconv.Itoa(n) == number {
@@ -113,8 +113,24 @@ func DeckPath(id string) string {
 
 // WithDecks overlays edits on an immutable course so restoring a backup can undo deletions.
 func (base *Library) WithDecks(decks []Deck, deleted map[string]bool) (*Library, error) {
-	lib := *base
-	lib.ByPath = map[string]*Lesson{}
+	if len(decks) > 0 || len(deleted) > 0 {
+		base.EnsureIndex()
+	}
+	lib := Library{
+		Books:       base.Books,
+		ByPath:      make(map[string]*Lesson, len(base.ByPath)),
+		Sources:     base.Sources,
+		Usage:       base.Usage,
+		Lemmas:      base.Lemmas,
+		Glosses:     base.Glosses,
+		Sentences:   base.Sentences,
+		PassageByID: base.PassageByID,
+		Current:     base.Current,
+		Versions:    base.Versions,
+		auxRaw:      base.auxRaw,
+		index:       base.index,
+		customIdx:   len(decks) > 0 || len(deleted) > 0,
+	}
 	lib.Lessons = nil
 	for i, b := range base.Books {
 		lib.Books[i].Lessons = map[string][]*Lesson{}

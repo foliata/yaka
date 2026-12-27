@@ -7,16 +7,14 @@
     "dev": "go run ./cmd/site -serve 127.0.0.1:5173",
     "build": "go run ./cmd/site",
     "desktop": "go run .",
-    "check": "go test ./... && npm run build && node tests/check-site.js",
+    "check": "go run ./cmd/site && go test -count=1 ./...",
     "test:browser": "node tests/browser-smoke.js",
-    "scenes:build": "node scenes/build.mjs",
-    "android:prepare": "node scripts/prepare-android.mjs",
-    "android:sync": "node scripts/prepare-android.mjs && npx cap sync android",
-    "android:debug": "node scripts/prepare-android.mjs && npx cap sync android && cd android && gradlew.bat assembleDebug",
-    "korpus:sync": "node scripts/sync-korpus.mjs",
-    "usage-forms:build": "node scripts/build-usage-forms.mjs",
-    "tango:sync": "node scripts/sync-tango-audio.mjs --update",
-    "tango:check": "node scripts/sync-tango-audio.mjs"
+    "scenes:build": "go run ./cmd/yaka scenes",
+    "android:prepare": "go run ./cmd/yaka android-prepare",
+    "android:sync": "go run ./cmd/yaka android-prepare && npx cap sync android",
+    "android:debug": "go run ./cmd/yaka android-prepare && npx cap sync android && cd android && gradlew.bat assembleDebug",
+    "korpus:sync": "go run ./cmd/yaka sync-korpus",
+    "versions": "go run ./cmd/yaka versions"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
