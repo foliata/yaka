@@ -38,10 +38,23 @@ func save(key string, data []byte) (err error) {
 	return nil
 }
 
+func drop(key string) {
+	var err error
+	defer browserError(&err)
+	js.Global().Get("localStorage").Call("removeItem", key)
+}
+
 func openExternal(link string) { js.Global().Call("open", link, "_blank", "noopener") }
 
 // printPage hands a page to the browser's print dialog.
 func printPage(html string) { js.Global().Call("yakaPrint", html) }
+
+// keepFirst has the browser hold on to the lesson for the first screen of the next visit.
+func keepFirst(path string) {
+	if keep := js.Global().Get("yakaKeep"); keep.Truthy() {
+		keep.Invoke(path)
+	}
+}
 
 func canInstall() bool { return js.Global().Get("yakaInstall").Truthy() }
 func install()         { js.Global().Get("yakaInstall").Call("prompt") }

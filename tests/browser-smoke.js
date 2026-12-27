@@ -219,6 +219,43 @@ function watch(target, label) {
     await app.mouse.click(100, 740);
     check('减少动态时直接进入静态场景', await poll(() => app.url().endsWith('#/')) && requests.length === 0);
     await reader.close();
+
+    // 首屏先于程序出现，上面的操作由程序接手
+    const fresh = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
+    const page = await fresh.newPage();
+    watch(page, '首屏');
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route('**/yaka.wasm*', async route => { await held; await route.continue(); });
+    await page.goto(base + 'index.html?deck=lesson1');
+    await page.waitForSelector('#first .card');
+    check('首屏先出第一张卡', (await page.innerText('#first .words')).replaceAll('\u0301', '').includes('волосы') && !await page.isVisible('#loading'));
+    await page.click('#first [data-show]');
+    check('首屏可以揭答', (await page.innerText('#first .ask')).includes('长发'));
+    await page.click('#first [data-rate="3"]');
+    await page.keyboard.press('Space');
+    await page.keyboard.press('1');
+    await page.click('#first [data-turn="1"]');
+    await page.keyboard.press('Space');
+    check('首屏评分后到下一张', (await page.innerText('#first .turn')).includes('4 / '));
+    release();
+    await page.waitForFunction(() => !document.querySelector('#first'));
+    const handed = await poll(() => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('yaka-study-v2')); return s?.last.Index === 3 && s; }));
+    check('首屏的评分和位置由程序接手', handed && Object.values(handed.progress).map(r => r.g).sort().join() === '1,3' &&
+      await page.evaluate(() => localStorage.getItem('yaka-early-v1') === null), JSON.stringify(handed && handed.progress));
+    await page.keyboard.press('2');
+    check('接手后继续评分', await poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yaka-study-v2')).last.Index === 4)));
+    await page.goto(base + 'study');
+    await page.waitForFunction(() => !document.querySelector('#first'));
+    await fresh.close();
+    const custom = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const own = await custom.newPage();
+    await own.addInitScript(() => localStorage.setItem('yaka-study-v2', JSON.stringify({ format: 'yaka-backup', version: 2, prefs: { mode: 1 } })));
+    await own.route('**/yaka.wasm*', () => {});
+    await own.goto(base + 'index.html?deck=lesson1');
+    await own.waitForSelector('#loading');
+    check('改过学习方式时等程序打开，不显示错的卡面', !await own.isVisible('#first'));
+    await custom.close();
     check('浏览器运行无异常', !diagnostics.length, diagnostics.join(' | '));
     console.log(results.join('\n'));
     if (results.some(r => r.startsWith('FAIL'))) process.exitCode = 1;

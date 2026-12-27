@@ -1,8 +1,9 @@
 const scope = self.registration.scope;
 const prefix = 'yaka-mygo-' + scope + '-';
-const version = '{{.}}';
+const version = '{{.Rev}}';
 const cacheName = prefix + version;
 const assets = ['', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
+  'fonts/literata-cyrillic.woff2', 'icons/scenes/birches.webp', 'icons/scenes/neva.webp', 'icons/scenes/moscow.webp',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',
   'wasm_exec.js?v=' + version, 'yaka.wasm?v=' + version];
 
@@ -29,10 +30,14 @@ self.addEventListener('fetch', event => {
   url.hash = '';
   const file = url.href.slice(scope.length).split('?')[0];
   const navigation = request.mode === 'navigate' && (file === '' || file === 'study' || file.endsWith('.html'));
-  if (!navigation && !assets.includes(request.url.slice(scope.length))) return;
+  const lesson = file.startsWith('first/' + version + '/');
+  if (!navigation && !lesson && !assets.includes(request.url.slice(scope.length))) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     const hit = await cache.match(navigation ? scope : request);
-    return hit || fetch(request);
+    if (hit || !lesson) return hit || fetch(request);
+    const fresh = await fetch(request);
+    if (fresh.ok) await cache.put(request, fresh.clone());
+    return fresh;
   })());
 });

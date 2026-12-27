@@ -277,6 +277,9 @@ func (a *App) remember(path string, index int) {
 	if a.Last == pos {
 		return
 	}
+	if a.Last.Path != path {
+		keepFirst(path)
+	}
 	h := a.history
 	h.locate(a.lesson(path), index)
 	a.persist(h)

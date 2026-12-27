@@ -97,7 +97,7 @@ func build(alpha string) error {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/public/sw.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -106,13 +106,17 @@ func build(alpha string) error {
 	}
 	hash.Write([]byte(alpha))
 	revision := fmt.Sprintf("%x", hash.Sum(nil)[:10])
+	first, err := firstScreen(stage, revision)
+	if err != nil {
+		return err
+	}
 	for _, src := range []string{"web/launcher.tmpl", "web/public/sw.js"} {
 		t, err := template.ParseFiles(src)
 		if err != nil {
 			return err
 		}
 		var out strings.Builder
-		if err = t.Execute(&out, revision); err != nil {
+		if err = t.Execute(&out, first); err != nil {
 			return err
 		}
 		page := out.String()

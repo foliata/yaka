@@ -41,6 +41,14 @@ func save(key string, data []byte) error {
 	return atomicWrite(filepath.Join(dir, key+".json"), data)
 }
 
+func keepFirst(string) {}
+
+func drop(key string) {
+	if dir, err := configDir(); err == nil {
+		os.Remove(filepath.Join(dir, "Yaka", key+".json"))
+	}
+}
+
 func atomicWrite(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".saving-*")
 	if err != nil {

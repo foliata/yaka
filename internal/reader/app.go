@@ -94,7 +94,9 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 	a.resume()
 	a.practice.init(a)
 	a.platform = device()
-	a.router = ui.NewRouter(a.initialRoute())
+	route := a.initialRoute()
+	a.resumeEarly()
+	a.router = ui.NewRouter(route)
 	a.router.Transition = ui.TransitionNone
 	a.brand.assets = assets
 	return a, nil
@@ -367,6 +369,8 @@ func (a *App) enter(id int, module string, replace bool) {
 	}
 }
 
+var moduleSamples = map[string]string{"words": "сло́во", "phrases": "как дела́", "translation": "да / нет", "grammar": "кни́га, кни́ги", "texts": "чита́ть"}
+
 func (a *App) book(c *ui.Context, id int, module string) {
 	b := a.library.Books[id-1]
 	lessons := b.Lessons[module]
@@ -380,7 +384,6 @@ func (a *App) book(c *ui.Context, id int, module string) {
 			a.lessonRows(c, lessons, nil)
 			return
 		}
-		samples := map[string]string{"words": "сло́во", "phrases": "как дела́", "translation": "да / нет", "grammar": "кни́га, кни́ги", "texts": "чита́ть"}
 		for _, key := range study.Modules {
 			if len(b.Lessons[key]) == 0 {
 				continue
@@ -388,7 +391,7 @@ func (a *App) book(c *ui.Context, id int, module string) {
 			label := study.Names[key]
 			if ui.ButtonBase(c.Key(key)).Label(label).Height(88).Children(func() {
 				ui.Text(c, label).FontSize(22).FontWeight(600).Grow(1)
-				stressed(c, samples[key]).FontSize(22).TextColor(theme.TextMuted)
+				stressed(c, moduleSamples[key]).FontSize(22).TextColor(theme.TextMuted)
 			}).Clicked() {
 				a.enter(id, key, false)
 			}
