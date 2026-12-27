@@ -46,6 +46,9 @@ func TestBinaryRoundTripAndSearchParity(t *testing.T) {
 	if len(decoded.Lemmas) != len(lib.Lemmas) || len(decoded.Usage) != len(lib.Usage) || len(decoded.Glosses) != len(lib.Glosses) {
 		t.Fatalf("maps size mismatch")
 	}
+	if got := decoded.Usage["называемый"]; len(got) == 0 || got[0].Pos != "PRTF" {
+		t.Fatalf("participle usage lost in binary: %+v", got)
+	}
 
 	// Verify 100% exact search parity between inverted index and linear scan across Russian, Chinese, lemma-inflected, and single-char queries.
 	queries := []string{"работать", "шёл", "любить", "москва", "время", "друг", "город", "университет", "длинная", "生活", "学习", "朋友", "至今", "长发", "а", "人"}
