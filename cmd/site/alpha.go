@@ -9,7 +9,7 @@ import (
 
 // The alpha preview shares its origin, and so its localStorage, with the real site.
 // Prefixed keys keep a test build away from the learner's progress.
-const alphaStorage = `<script>
+const alphaScript = `<script>
 try {
   const real = window.localStorage, key = name => 'yaka-alpha:' + name;
   Object.defineProperty(window, 'localStorage', {value: {
@@ -18,6 +18,8 @@ try {
     removeItem: name => real.removeItem(key(name)),
   }});
 } catch (error) { console.error(error); }
+// The app names its window at startup; the tab should keep naming the build.
+Object.defineProperty(document, 'title', {value: document.title});
 </script>
 `
 
@@ -28,7 +30,7 @@ func alphaLauncher(page, label string) (string, error) {
 		return "", fmt.Errorf("web/launcher.tmpl: 找不到页面标题，无法标记 alpha")
 	}
 	return strings.Replace(page, title, "<title>Yaka alpha · "+html.EscapeString(label)+"</title>\n"+
-		"<meta name=\"robots\" content=\"noindex\">\n"+alphaStorage, 1), nil
+		"<meta name=\"robots\" content=\"noindex\">\n"+alphaScript, 1), nil
 }
 
 // alphaManifest gives the preview its own identity, so installing it leaves the real app alone.
