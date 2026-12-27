@@ -87,7 +87,7 @@ func referenceLabels(card study.Card) []string {
 	case strings.HasPrefix(card.ID, "tr:"):
 		return []string{"题目来源", "本课题目"}
 	}
-	return []string{"原文出处", "词形原型", "本课词组"}
+	return []string{"原文与词形", "本课词组"}
 }
 
 // referenceTabs shows the labels in a row and returns the one picked.
@@ -201,11 +201,18 @@ func (a *App) referenceBody(c *ui.Context, l *study.Lesson, card study.Card, nam
 				}
 			})
 		}
-	case "原文出处":
-		if len(card.Sources) == 0 {
-			ui.Text(c, "暂无原文出处").TextColor(theme.TextMuted)
-		}
-		a.citations(c, card, true)
+	case "原文与词形":
+		ui.Column(c).Gap(8).Children(func() {
+			ui.Text(c, "原文出处").FontSize(mutedSize).Bold().TextColor(theme.TextMuted)
+			if len(card.Sources) == 0 {
+				ui.Text(c, "暂无原文出处").TextColor(theme.TextMuted)
+			}
+			a.citations(c, card, true)
+		})
+		ui.Column(c).Gap(8).Children(func() {
+			ui.Text(c, "词形原型").FontSize(mutedSize).Bold().TextColor(theme.TextMuted)
+			a.lemmas(c, card)
+		})
 	case "题目来源":
 		for _, d := range card.Detail {
 			if d[1] != "" {
@@ -301,7 +308,7 @@ var posNames = map[string]string{"NOUN": "名词", "ADJ": "形容词", "VERB": "
 
 func posLabel(e study.Usage) string {
 	name := posNames[e.Pos]
-	if e.Pos == "PRTF" {
+	if e.Pos == "VERB" || e.Pos == "PRTF" {
 		switch e.Aspect {
 		case "ipf":
 			return name + " · 未完成体"
