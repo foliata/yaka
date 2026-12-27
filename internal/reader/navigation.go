@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
@@ -84,7 +86,9 @@ func (a *App) bookmark(u *url.URL) string {
 		if l := a.library.ByPath[study.DeckPath(q.Get("deck"))]; l != nil {
 			i, _ := strconv.Atoi(q.Get("card"))
 			a.move(l, i-1)
-			a.reverse = q.Get("mode") == "zh"
+			if q.Has("mode") {
+				a.setMode(l, map[string]int{"zh": flipped, "both": both}[q.Get("mode")])
+			}
 			a.revealed = q.Get("reveal") == "1"
 			if page == "unit" {
 				return "/unit"
@@ -118,10 +122,10 @@ func (a *App) bookmark(u *url.URL) string {
 }
 
 func (a *App) settings(c *ui.Context) {
-	a.header(c, "启动设置")
+	a.header(c, "设置")
 	ui.Text(c, "打开 Yaka 时显示")
 	book := a.DefaultBook
-	if ui.Segmented(c, &book, "首页", "第一册", "第二册", "第三册").FillEqually().Height(actionHeight).Changed() {
+	if segments(c, &book, "首页", "第一册", "第二册", "第三册") {
 		h := a.history
 		h.DefaultBook = book
 		a.persist(h)
@@ -129,6 +133,7 @@ func (a *App) settings(c *ui.Context) {
 	if row(c, "导入与备份", "") {
 		a.router.Push("/import")
 	}
+	a.clearProgress(c)
 }
 
 func (a *App) download(c *ui.Context) {
@@ -141,16 +146,21 @@ func (a *App) download(c *ui.Context) {
 				openExternal(release + []string{"Yaka-mac.dmg", "Yaka-Setup.exe"}[a.platform])
 			}
 			if a.platform == 0 {
-				caption(c, "Mac 版使用本地签名，尚未经过 Apple 公证。")
+				caption(c, "Apple 芯片。第一次打不开时，把 Yaka 拖进「应用程序」，右键选「打开」。提示「已损坏」就在终端执行：")
+				ui.Text(c, `xattr -cr "/Applications/Yaka.app"`).Font("monospace").FontSize(captionSize).TextAlign(ui.Center).Selectable()
 				if quiet(c, "Intel 芯片 · ZIP").Clicked() {
 					openExternal(release + "Yaka-mac-intel.zip")
 				}
 			}
 		case 2, 3:
-			if primary(c, "打开 Yaka 网页版").Height(heroHeight).Clicked() {
+			if canInstall() {
+				if primary(c, "安装到这台设备").Height(heroHeight).Clicked() {
+					install()
+				}
+			} else if primary(c, "打开 Yaka 网页版").Height(heroHeight).Clicked() {
 				openExternal("https://foliata.github.io/yaka/")
 			}
-			caption(c, "在浏览器菜单中选择「安装应用」或「添加到主屏幕」。首次联网完成缓存后即可离线学习。")
+			caption(c, "安卓在浏览器菜单里选「安装应用」。iPhone 用 Safari 打开，点分享按钮，选「添加到主屏幕」。联网打开过一次就能离线学。")
 		}
 	})
 	ui.Row(c).Center().Gap(8).Children(func() {
@@ -181,3 +191,20 @@ func (a *App) changelog(c *ui.Context) {
 		})
 	}).Grow(1)
 }
+
+// checkUpdate asks the site which release is out.
+func (a *App) checkUpdate() {
+	a.checking = true
+	address := "https://foliata.github.io/yaka/data/versions.js?t=" + strconv.FormatInt(time.Now().Unix(), 10)
+	fetch(address, func(body string) {
+		a.Window.Update(func() {
+			a.checking = false
+			a.latest = "?"
+			if m := currentVersion.FindStringSubmatch(body); m != nil {
+				a.latest = m[1]
+			}
+		})
+	})
+}
+
+var currentVersion = regexp.MustCompile(`"current"\s*:\s*"([0-9.]+)"`)

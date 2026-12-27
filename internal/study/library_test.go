@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,13 @@ func TestCourseCoverage(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("missing %s in %s", sample.q, sample.module)
+		}
+	}
+	for _, book := range lib.Books {
+		for module, list := range book.Lessons {
+			if !slices.IsSortedFunc(list, func(x, y *Lesson) int { return x.Number() - y.Number() }) {
+				t.Errorf("%s %s: lessons out of order", book.Title, module)
+			}
 		}
 	}
 	t.Log(counts)

@@ -3,11 +3,14 @@
 package reader
 
 import (
+	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"time"
 
 	"github.com/egoist/mygo"
 )
@@ -59,7 +62,47 @@ func openExternal(link string) { go mygo.Shell.OpenExternal(link) }
 
 const canSpeak = runtime.GOOS == "darwin"
 
-func speak(text, url string)   { go exec.Command("say", "-v", "Milena", "--", text).Run() }
+var voice *exec.Cmd
+
+// speak stops what is being said before it starts.
+func speak(text, _ string, done func(), w *mygo.Window) {
+	if voice != nil {
+		voice.Process.Kill()
+		voice = nil
+	}
+	cmd := exec.Command("say", "-v", "Milena", "--", text)
+	if cmd.Start() != nil {
+		done()
+		return
+	}
+	voice = cmd
+	go func() {
+		cmd.Wait()
+		if w != nil {
+			w.Update(func() {
+				if voice == cmd {
+					voice = nil
+					done()
+				}
+			})
+		}
+	}()
+}
+
+// printPage opens the page in the browser, which prints it as it loads.
+func printPage(html string) {
+	file, err := os.CreateTemp("", "yaka-*.html")
+	if err != nil {
+		return
+	}
+	file.WriteString(html + "<script>print()</script>")
+	file.Close()
+	openExternal("file://" + filepath.ToSlash(file.Name()))
+}
+
+func canInstall() bool { return false }
+func install()         {}
+
 func initialURL() *url.URL     { return &url.URL{} }
 func canonicalURL(path string) {}
 func saveData() bool           { return false }
@@ -81,15 +124,15 @@ func (a *App) openFile() {
 			if err != nil {
 				a.editor.status = err.Error()
 			} else if data != nil {
-				a.editor = editor{text: string(data)}
+				a.editor.text = string(data)
 			}
 		})
 	}()
 }
 
-func (a *App) exportFile(data []byte) {
+func (a *App) exportFile(name string, data []byte) {
 	go func() {
-		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.Window, Title: "导出完整备份", DefaultPath: "yaka-backup.json"})
+		path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.Window, Title: "保存文件", DefaultPath: name})
 		if err == nil && path != "" {
 			err = atomicWrite(path, data)
 		}
@@ -97,8 +140,24 @@ func (a *App) exportFile(data []byte) {
 			if err != nil {
 				a.editor.status = err.Error()
 			} else if path != "" {
-				a.editor.status = "备份已保存。"
+				a.editor.status = "文件已保存。"
 			}
 		})
+	}()
+}
+
+func readDropped(path string) ([]byte, error) { return os.ReadFile(path) }
+
+func fetch(address string, done func(string)) {
+	go func() {
+		client := http.Client{Timeout: 10 * time.Second}
+		res, err := client.Get(address)
+		if err != nil {
+			done("")
+			return
+		}
+		defer res.Body.Close()
+		head, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		done(string(head))
 	}()
 }

@@ -4,7 +4,9 @@ package reader
 import (
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"strconv"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -37,15 +39,28 @@ type App struct {
 	editor                 editor
 	search                 searchState
 	previousRoute, message string
-	focus, cloze           bool
-	lessonFilter           int
-	lessonShuffle          bool
+	focus, gapMode         bool
+	focusMode, sessionMode int
+	opened                 map[int]bool // words tapped on this card
+	word                   int          // the word of a sentence whose grammar is out
+	filter                 string       // narrows the lesson at hand
+	jumping                bool
+	jump                   string
+	seed                   uint64
+	revision               int
+	orderKey               string
+	orderCache             []int
+	undo                   *undoGrade
+	elapsed                time.Duration
+	speaking               string
+	latest                 string
+	checking               bool
 	platform               int
-	revealed, reverse      bool
+	revealed               bool
 }
 
 func New(lib *study.Library, assets fs.FS) (*App, error) {
-	a := &App{library: lib}
+	a := &App{library: lib, opened: map[int]bool{}, word: -1, seed: rand.Uint64()}
 	font, err := fs.ReadFile(assets, "data/fonts/literata-cyrillic.ttf")
 	if err != nil {
 		return nil, err
@@ -85,6 +100,9 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(theme)
+	if a.Window != nil && c.Shortcut(0, ui.KeyF11) {
+		a.Window.ToggleFullScreen()
+	}
 	width, _ := c.Size()
 	path := a.router.Path()
 	if path != a.previousRoute {
@@ -93,6 +111,9 @@ func (a *App) View(c *ui.Context) {
 		}
 		a.previousRoute = path
 		a.sheetOpen = false
+		a.focus = false
+		a.gapMode = false
+		a.jumping = false
 	}
 	l := a.lesson(path)
 	studying := l != nil && l.Module != "texts"
@@ -103,7 +124,10 @@ func (a *App) View(c *ui.Context) {
 		maxWidth = width
 		inset, gap = 0, 0
 	}
-	if studying && width >= desktopMin {
+	if studying && a.focus {
+		c.SetTheme(focusTheme)
+		bg = focusTheme.Surface
+	} else if studying && width >= desktopMin {
 		bg = canvas
 		maxWidth = desktopWidth
 	}
@@ -166,6 +190,10 @@ func (a *App) page(c *ui.Context, r *ui.Route, path string) {
 }
 
 func (a *App) back() {
+	if a.gapMode { // step out of marking first, not out of the lesson
+		a.gapMode = false
+		return
+	}
 	if a.router.CanGoBack() {
 		a.router.Back()
 	} else {
@@ -213,9 +241,13 @@ func (a *App) topBar(c *ui.Context, title, sheet string, search bool) {
 	})
 }
 
-func (a *App) key(c *ui.Context, key ui.Key) bool { return !a.sheetOpen && c.Shortcut(0, key) }
+func (a *App) key(c *ui.Context, key ui.Key) bool {
+	return !a.sheetOpen && !c.FocusTakesText() && c.Shortcut(0, key)
+}
+
 func iconAction(c *ui.Context, label string, svg *ui.SVG) ui.Element {
-	return ui.ButtonBase(c).Label(label).Size(actionHeight, actionHeight).Children(func() { ui.Icon(c, svg).Size(18, 18) })
+	// It keeps no focus when pressed, or the space that shows the answer would press it again.
+	return ui.ButtonBase(c).Label(label).Size(actionHeight, actionHeight).KeepFocus().Children(func() { ui.Icon(c, svg).Size(18, 18) })
 }
 
 func iconButton(c *ui.Context, label string, svg *ui.SVG, disabled bool) bool {
@@ -227,7 +259,7 @@ func iconButton(c *ui.Context, label string, svg *ui.SVG, disabled bool) bool {
 }
 
 func (a *App) more(c *ui.Context) {
-	if ui.ButtonBase(c).Label("更多").Size(actionHeight, actionHeight).Gap(3).Children(func() {
+	if ui.ButtonBase(c).Label("更多").KeepFocus().Size(actionHeight, actionHeight).Gap(3).Children(func() {
 		for range 3 {
 			ui.Box(c).Size(4, 4).Radius(2).Background(theme.Text)
 		}
@@ -241,7 +273,7 @@ func quiet(c *ui.Context, label string) ui.Element {
 }
 
 func row(c *ui.Context, title, detail string) bool {
-	return ui.ButtonBase(c).Label(title).MinHeight(rowHeight).Padding(8, 4).Gap(12).Children(func() {
+	return ui.ButtonBase(c).Label(title).MinHeight(48).Padding(8, 4).Gap(12).Children(func() {
 		ui.Text(c, title).FontSize(16).Grow(1).MinWidth(0)
 		if detail != "" {
 			ui.Text(c, detail).TextColor(theme.TextMuted)
@@ -262,6 +294,7 @@ func (a *App) home(c *ui.Context) {
 	width, _ := c.Size()
 	w := min(width, contentWidth) - 2*pageInset
 	ui.Scroll(c).Grow(1).Gap(16).Padding(0, 0, 24).Children(func() {
+		a.news(c)
 		l := a.lesson(a.Last.Path)
 		if l != nil {
 			if l.Book > 0 {
@@ -275,9 +308,6 @@ func (a *App) home(c *ui.Context) {
 				ui.Box(c).Height(4)
 				if primary(c, "继续学习").FillWidth().MaxWidth(420).Height(heroHeight).Clicked() {
 					a.start(l, a.Last.Index)
-					if l == a.session && a.Active != nil {
-						a.reverse = a.Active.Reverse
-					}
 				}
 			})
 			ui.Text(c, "换一册").TextColor(theme.TextMuted)
@@ -318,7 +348,6 @@ func (a *App) enter(id int, module string, replace bool) {
 				break
 			}
 		}
-		a.reverse = false
 		a.move(target, i)
 		base = target.Path
 	}
@@ -378,7 +407,6 @@ func (a *App) lesson(path string) *study.Lesson {
 func (a *App) tools(c *ui.Context) {
 	if a.Active != nil && a.session != nil && a.Last.Path != "/session" && row(c, "继续练习", a.Active.Title) {
 		a.start(a.session, a.Active.Index)
-		a.reverse = a.Active.Reverse
 	}
 	if row(c, "对话与课文", fmt.Sprintf("大学俄语 %d", a.activeBook())) {
 		a.enter(a.activeBook(), "texts", false)
@@ -392,7 +420,7 @@ func (a *App) tools(c *ui.Context) {
 		{"错题本", "/mistakes"},
 		{"我的卡组", "/decks"},
 		{"导入与备份", "/import"},
-		{"启动设置", "/settings"},
+		{"设置", "/settings"},
 		{"下载应用", "/download"},
 		{"更新记录", "/changelog"},
 		{"关于 Yaka", "/about"}} {
@@ -403,21 +431,108 @@ func (a *App) tools(c *ui.Context) {
 			if link[1] == "/search" {
 				a.search.scope = 0
 			}
-			if link[1] == "/import" && a.editor.editID != "" {
+			if link[1] == "/import" {
 				a.editor = editor{}
 			}
 			a.sheetOpen = false
 			a.router.Push(link[1])
 		}
 	}
+	a.facts(c)
+}
+
+// facts sums up progress and tells which release is running.
+func (a *App) facts(c *ui.Context) {
+	now := time.Now().UnixMilli()
+	total, mastered, waiting := 0, 0, 0
+	seen := map[string]bool{}
+	for _, l := range a.library.Lessons {
+		if l.Module == "texts" {
+			continue
+		}
+		for _, card := range l.Cards {
+			if seen[card.ID] {
+				continue
+			}
+			seen[card.ID] = true
+			total++
+			if rec := a.Progress[card.ID]; due(rec, now) {
+				waiting++
+			} else if rec.Grade >= 3 {
+				mastered++
+			}
+		}
+	}
+	ui.Column(c).Padding(16, 4, 0).Gap(4).Children(func() {
+		ui.Textf(c, "已掌握 %d，待复习 %d，共 %d 张", mastered, waiting, total).FontSize(mutedSize).TextColor(theme.TextMuted)
+		ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
+			ui.Text(c, "Beta v"+a.library.Current).FontSize(mutedSize).TextColor(theme.TextMuted)
+			switch {
+			case a.checking:
+				ui.Text(c, "正在检查…").FontSize(mutedSize).TextColor(theme.TextMuted)
+			case a.latest == a.library.Current:
+				ui.Text(c, "已是最新").FontSize(mutedSize).TextColor(theme.TextMuted)
+			case a.latest == "?":
+				if quiet(c, "没连上，重试").Clicked() {
+					a.checkUpdate()
+				}
+			case a.latest != "":
+				if quiet(c, "有新版 v"+a.latest).Clicked() {
+					a.sheetOpen = false
+					a.router.Push("/download")
+				}
+			default:
+				if quiet(c, "检查更新").Clicked() {
+					a.checkUpdate()
+				}
+			}
+		})
+	})
 }
 
 func primary(c *ui.Context, label string) ui.Element {
-	button := ui.ButtonBase(c).Label(label).Height(actionHeight).Radius(radius).Background(theme.Accent)
+	button := ui.ButtonBase(c).Label(label).Height(actionHeight).Radius(radius).Background(c.Theme().Accent)
 	if button.Pressed() {
 		button.Opacity(0.76)
 	} else if button.Hovered() {
 		button.Opacity(0.9)
 	}
-	return button.Children(func() { ui.Text(c, label).FontSize(bodySize).FontWeight(600).TextColor(theme.Surface) })
+	return button.Children(func() { ui.Text(c, label).FontSize(bodySize).FontWeight(600).TextColor(c.Theme().AccentText) })
+}
+
+// news mentions an update once. Opening or closing it is enough to put it away.
+func (a *App) news(c *ui.Context) {
+	if a.SeenVersion == a.library.Current {
+		return
+	}
+	done := func() {
+		h := a.history
+		h.SeenVersion = a.library.Current
+		a.persist(h)
+	}
+	ui.Row(c).Background(fill).Radius(radius).Padding(0, 0, 0, 16).AlignItems(ui.Center).Children(func() {
+		label := "已更新至 v" + a.library.Current + "，看看改了什么"
+		if ui.ButtonBase(c).Label(label).Grow(1).Height(actionHeight).Justify(ui.Start).Children(func() {
+			ui.Text(c, label).FontSize(mutedSize)
+		}).Clicked() {
+			done()
+			a.router.Push("/changelog")
+		}
+		if iconButton(c, "收起更新提示", iconX, false) {
+			done()
+		}
+	})
+}
+
+// plain gives a field a fill in place of an outline, as every other surface has.
+func plain(field ui.Element) ui.Element {
+	return field.Border(0, fill).Background(fill).Radius(radius)
+}
+
+// soft is the quiet fill of secondary buttons.
+func soft(c *ui.Context) ui.Color {
+	if c.Theme().Dark {
+		return focusFill
+	}
+	return fill
 }

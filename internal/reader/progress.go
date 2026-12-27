@@ -52,6 +52,8 @@ type practiceRun struct {
 	Title         string
 	IDs           []string
 	Quiz, Reverse bool
+	Both          bool  `json:",omitempty"`
+	Started       int64 `json:",omitempty"`
 	Answers       map[string]int
 }
 
@@ -66,6 +68,9 @@ type history struct {
 	Last        position            `json:"last"`
 	Plan        plan                `json:"plan"`
 	DefaultBook int                 `json:"defaultBook"`
+	Prefs       *prefs              `json:"prefs,omitempty"`
+	Gaps        map[string][]int    `json:"gaps,omitempty"`
+	SeenVersion string              `json:"seenVersion,omitempty"`
 }
 
 func (h *history) defaults() {
@@ -82,6 +87,9 @@ func (h *history) defaults() {
 	}
 	if h.Plan.Units == nil {
 		h.Plan.Units = map[string]bool{}
+	}
+	if h.Prefs == nil {
+		h.Prefs = &prefs{}
 	}
 	if h.DefaultBook < 0 || h.DefaultBook > 3 {
 		h.DefaultBook = 0
@@ -144,7 +152,11 @@ func (a *App) loadHistory() error {
 		if h.Version != 2 || h.Format != "yaka-backup" {
 			return errors.New("unknown format")
 		}
+		if h.Prefs == nil {
+			h.Prefs = previousPrefs()
+		}
 	} else {
+		h.Prefs = previousPrefs()
 		var old previous
 		for key, target := range map[string]any{
 			progressKey:          &h.Progress,
@@ -181,6 +193,10 @@ func (a *App) loadHistory() error {
 			fmt.Sscanf(string(b), "b%d", &h.DefaultBook)
 		}
 	}
+	if h.Gaps == nil {
+		h.Gaps = previousGaps()
+	}
+	h.SeenVersion = a.seenVersion(h.SeenVersion, len(raw) > 0)
 	h.defaults()
 	lib, err := a.base.WithDecks(h.Decks, h.Deleted)
 	if err != nil {
@@ -227,10 +243,10 @@ func (a *App) persist(h history) bool {
 	return true
 }
 
-func (a *App) grade(l *study.Lesson, i, g int) error {
+func (a *App) grade(l *study.Lesson, i, g, next int) error {
 	id := l.Cards[i].ID
 	h := a.history
-	h.Progress = maps.Clone(h.Progress)
+	h.Progress = cloneProgress(h.Progress)
 	rec := h.Progress[id]
 	now := time.Now()
 	interval := [...]time.Duration{0, 10 * time.Minute, 24 * time.Hour, 72 * time.Hour, 14 * 24 * time.Hour}
@@ -241,13 +257,12 @@ func (a *App) grade(l *study.Lesson, i, g int) error {
 	h.Progress[id] = rec
 	if l == a.session && h.Active != nil {
 		run := *h.Active
-		run.Reverse = a.reverse
 		run.Answers = maps.Clone(a.answers)
 		run.Answers[id] = g
 		h.Active = &run
 	}
-	if i+1 < len(l.Cards) {
-		h.locate(l, i+1)
+	if next >= 0 {
+		h.locate(l, next)
 	} else if l == a.session {
 		h.Active = nil
 		h.Last = position{}
@@ -335,4 +350,70 @@ func previousPosition(lib *study.Library) position {
 		return position{path, pos.Index}
 	}
 	return position{}
+}
+
+func cloneProgress(m map[string]record) map[string]record {
+	if m == nil {
+		return map[string]record{}
+	}
+	return maps.Clone(m)
+}
+
+// previousPrefs carries over how the learner had set up cards before MyGo.
+func previousPrefs() *prefs {
+	var p prefs
+	modes := map[string]int{"ru": forward, "ru2zh": forward, "zh": flipped, "zh2ru": flipped, "both": both}
+	var page struct {
+		Mode  string
+		Study bool
+	}
+	if readJSON("yaka-ui-v0.2", &page) == nil {
+		p.Mode = modes[page.Mode]
+		p.Tap = page.Study
+	}
+	var shared struct {
+		DisplayMode, Scope string
+		Shuffle            bool
+	}
+	if readJSON("yaka-settings-v1", &shared) == nil {
+		if shared.DisplayMode != "" {
+			p.Mode = modes[shared.DisplayMode]
+		}
+		p.Scope = map[string]int{"due": scopeDue, "new": scopeNew}[shared.Scope]
+		p.Shuffle = shared.Shuffle
+	}
+	var trans struct{ Dir string }
+	if readJSON("yaka-translations-pos-v1", &trans) == nil {
+		p.Trans = map[string]int{"ru2zh": flipped, "both": both}[trans.Dir]
+	}
+	return &p
+}
+
+func previousGaps() map[string][]int {
+	var old map[string][]int
+	if readJSON("yaka-gap-v1", &old) != nil || len(old) == 0 {
+		return nil
+	}
+	gaps := make(map[string][]int, len(old))
+	for key, list := range old {
+		gaps["p:"+key] = list
+	}
+	return gaps
+}
+
+// seenVersion is the last release the learner was told about. A first visit has nothing to catch up on.
+func (a *App) seenVersion(seen string, known bool) string {
+	if seen != "" {
+		return seen
+	}
+	if muted, _ := load("yaka-version-muted-v1"); string(muted) == "1" {
+		return a.base.Current
+	}
+	if old, _ := load("yaka-version-seen-v1"); len(old) > 0 {
+		return string(old)
+	}
+	if known {
+		return "2.21.0"
+	}
+	return a.base.Current
 }

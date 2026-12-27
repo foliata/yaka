@@ -5,6 +5,8 @@ import (
 	"net/url"
 	"strings"
 	"syscall/js"
+
+	"github.com/egoist/mygo"
 )
 
 // A browser can deny storage or run out of quota. Surface the failure to the learner.
@@ -42,7 +44,38 @@ func openExternal(link string) { js.Global().Call("open", link, "_blank", "noope
 
 const canSpeak = true
 
-func speak(text, audio string) { js.Global().Call("tangoSpeak", audio, text, "ru-RU") }
+// speak plays the recording, and falls back to the browser's voice when the
+// recording does not start in time. done runs once the sound is over.
+func speak(text, audio string, done func(), w *mygo.Window) {
+	js.Global().Call("yakaSpeak", audio, text)
+	stopListening()
+	var end js.Func
+	end = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if args[0].Get("detail").Get("state").String() == "ended" {
+			w.Update(func() { stopListening(); done() })
+		}
+		return nil
+	})
+	js.Global().Call("addEventListener", "tangoaudio", end)
+	listening = end
+}
+
+var listening js.Func
+
+func stopListening() {
+	if listening.Truthy() {
+		js.Global().Call("removeEventListener", "tangoaudio", listening)
+		listening.Release()
+		listening = js.Func{}
+	}
+}
+
+// printPage hands a page to the browser's print dialog.
+func printPage(html string) { js.Global().Call("yakaPrint", html) }
+
+func canInstall() bool { return js.Global().Get("yakaInstall").Truthy() }
+func install()         { js.Global().Get("yakaInstall").Call("prompt") }
+
 func initialURL() *url.URL {
 	u, err := url.Parse(js.Global().Get("location").Get("href").String())
 	if err != nil {
@@ -89,7 +122,7 @@ func (a *App) openFile() {
 				if reader.Get("error").Truthy() {
 					a.editor.status = "读取文件失败。"
 				} else {
-					a.editor = editor{text: reader.Get("result").String()}
+					a.editor.text = reader.Get("result").String()
 				}
 			})
 			return nil
@@ -103,13 +136,29 @@ func (a *App) openFile() {
 	input.Call("click")
 }
 
-func (a *App) exportFile(data []byte) {
+func (a *App) exportFile(name string, data []byte) {
 	blob := js.Global().Get("Blob").New([]any{string(data)}, map[string]any{"type": "application/json"})
 	urls := js.Global().Get("URL")
 	href := urls.Call("createObjectURL", blob)
 	link := js.Global().Get("document").Call("createElement", "a")
 	link.Set("href", href)
-	link.Set("download", "yaka-backup.json")
+	link.Set("download", name)
 	link.Call("click")
 	urls.Call("revokeObjectURL", href)
+}
+
+// A browser never gives away paths, so a drop there goes through the file button.
+func readDropped(string) ([]byte, error) { return nil, fmt.Errorf("请用「选择文件」") }
+
+// fetch reads a small page through the browser, as net/http would add megabytes to the download.
+func fetch(address string, done func(string)) {
+	var text, fail js.Func
+	finish := func(body string) {
+		text.Release()
+		fail.Release()
+		done(body)
+	}
+	text = js.FuncOf(func(_ js.Value, args []js.Value) any { finish(args[0].String()); return nil })
+	fail = js.FuncOf(func(js.Value, []js.Value) any { finish(""); return nil })
+	js.Global().Call("yakaFetch", address).Call("then", text, fail)
 }

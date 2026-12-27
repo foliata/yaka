@@ -17,6 +17,8 @@ type Source struct {
 	PDFPage                                                                any
 }
 
+type Gloss struct{ Ru, Zh string }
+
 type Usage struct{ Lemma, Pos, Zh, Aspect, Partner string }
 
 var RussianWord = regexp.MustCompile("[А-Яа-яЁё́-]+")
@@ -55,6 +57,7 @@ func (lib *Library) loadIndex(files fs.FS) error {
 		lib.Lemmas[Normalize(form)] = []string{Normalize(word)}
 	}
 	sections := map[string]string{}
+	lib.Glosses = map[string][]Gloss{}
 	for book, item := range [][2]string{{"text-search", ""}, {"text-search-b1", "_B1"}, {"text-search-b2", "_B2"}} {
 		var index struct {
 			UnitTitles map[string]string
@@ -62,7 +65,7 @@ func (lib *Library) loadIndex(files fs.FS) error {
 			Sections   []struct {
 				ID     string
 				Lemmas []string
-				Zh     []struct{ Ru, Zh string }
+				Zh     []Gloss
 			}
 		}
 		if err := read(files, item[0], "RU_ZH_TEXT_SEARCH"+item[1], &index); err != nil {
@@ -82,6 +85,7 @@ func (lib *Library) loadIndex(files fs.FS) error {
 		}
 		for _, section := range index.Sections {
 			terms := section.Lemmas
+			lib.Glosses[section.ID] = section.Zh
 			for _, meaning := range section.Zh {
 				terms = append(terms, meaning.Ru, meaning.Zh)
 			}
@@ -135,4 +139,56 @@ func (lib *Library) Matches(card Card, q string) bool {
 		}
 	}
 	return false
+}
+
+var sentenceEnd = regexp.MustCompile(`[.!?…]+[»"]*\s+|\n+`)
+
+// Snippet returns the first sentence of a passage that answers the query, and the
+// Russian term to mark in it. A Chinese query finds the sentence through the glosses.
+func (lib *Library) Snippet(card Card, q string) (sentence, term string) {
+	terms := []string{q}
+	for _, g := range lib.Glosses[card.ID] {
+		if strings.Contains(Normalize(g.Zh), q) {
+			terms = append(terms, Normalize(g.Ru))
+		}
+	}
+	text := card.Back
+	for _, term := range terms {
+		start := 0
+		for start < len(text) {
+			end := len(text)
+			if loc := sentenceEnd.FindStringIndex(text[start:]); loc != nil {
+				end = start + loc[1]
+			}
+			s := strings.TrimSpace(text[start:end])
+			if strings.Contains(Normalize(s), term) || lib.hasWords(s, term) {
+				return s, term
+			}
+			start = end
+		}
+	}
+	return "", q
+}
+
+// hasWords reports whether every word of term occurs in s in some form.
+func (lib *Library) hasWords(s, term string) bool {
+	want := RussianWord.FindAllString(term, -1)
+	if len(want) == 0 {
+		return false
+	}
+	have := RussianWord.FindAllString(Normalize(s), -1)
+	for _, w := range want {
+		if !slices.ContainsFunc(have, func(h string) bool { return lib.SameWord(w, h) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// SameWord compares two normalized forms by their dictionary words.
+func (lib *Library) SameWord(a, b string) bool {
+	if a == b || slices.Contains(lib.Lemmas[a], b) || slices.Contains(lib.Lemmas[b], a) {
+		return true
+	}
+	return slices.ContainsFunc(lib.Lemmas[a], func(l string) bool { return slices.Contains(lib.Lemmas[b], l) })
 }
