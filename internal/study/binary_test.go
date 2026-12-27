@@ -55,7 +55,7 @@ func TestBinaryRoundTripAndSearchParity(t *testing.T) {
 	for _, module := range []string{"", "words", "phrases", "texts", "grammar"} {
 		for _, q := range queries {
 			nq := Normalize(q)
-			want := lib.searchLinear(module, false, nq)
+			want := lib.search(module, false, nq, false)
 			got := decoded.Search(module, false, nq)
 			if len(want) != len(got) {
 				t.Fatalf("Search(%q, %q): got %d hits, want %d", module, q, len(got), len(want))

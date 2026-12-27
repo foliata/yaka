@@ -24,7 +24,8 @@ html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,s
 <script>
 if ('serviceWorker' in navigator && !window.Capacitor) {
   const known = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js');
+  // Registered once the course is in, or the worker would fetch it a second time alongside.
+  window.yakaOffline = () => navigator.serviceWorker.register('./sw.js');
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (known) document.getElementById('update').hidden = false;
   }, {once: true});
@@ -60,6 +61,7 @@ window.yakaPrint = html => {
     }
     const running = go.run(result.instance);
     if (document.querySelector('#mygo canvas')) loading.remove();
+    window.yakaOffline?.();
     await running;
   } catch (error) { console.error(error); }
   loading.querySelector('span').textContent = '课本未能加载，请检查网络。';

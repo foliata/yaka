@@ -113,9 +113,10 @@ func DeckPath(id string) string {
 
 // WithDecks overlays edits on an immutable course so restoring a backup can undo deletions.
 func (base *Library) WithDecks(decks []Deck, deleted map[string]bool) (*Library, error) {
-	if len(decks) > 0 || len(deleted) > 0 {
-		base.EnsureIndex()
+	if len(decks) == 0 && len(deleted) == 0 {
+		return base, nil
 	}
+	base.ensureDict()
 	lib := Library{
 		Books:       base.Books,
 		ByPath:      make(map[string]*Lesson, len(base.ByPath)),
@@ -123,13 +124,10 @@ func (base *Library) WithDecks(decks []Deck, deleted map[string]bool) (*Library,
 		Usage:       base.Usage,
 		Lemmas:      base.Lemmas,
 		Glosses:     base.Glosses,
-		Sentences:   base.Sentences,
 		PassageByID: base.PassageByID,
 		Current:     base.Current,
 		Versions:    base.Versions,
-		auxRaw:      base.auxRaw,
-		index:       base.index,
-		customIdx:   len(decks) > 0 || len(deleted) > 0,
+		lazy:        &lazy{extra: base.lazy.extra},
 	}
 	lib.Lessons = nil
 	for i, b := range base.Books {

@@ -15,6 +15,7 @@ import (
 
 type App struct {
 	library *study.Library
+	warmed  *study.Library
 	router  *ui.Router
 	logo    *ui.Bitmap
 	covers  [3]*ui.Bitmap
@@ -100,6 +101,10 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 }
 
 func (a *App) View(c *ui.Context) {
+	if a.warmed != a.library { // the first frame goes out before the search index is built
+		a.warmed = a.library
+		time.AfterFunc(200*time.Millisecond, a.library.Warm)
+	}
 	c.SetTheme(theme)
 	if a.Window != nil && c.Shortcut(0, ui.KeyF11) {
 		a.Window.ToggleFullScreen()

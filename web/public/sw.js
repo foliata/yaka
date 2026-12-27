@@ -9,7 +9,8 @@ const assets = ['', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheName);
-    await cache.addAll(assets.map(file => new Request(new URL(file, scope), {cache: 'reload'})));
+    // A name with ?v= never changes its content, so the copy the page just loaded will do.
+    await cache.addAll(assets.map(file => new Request(new URL(file, scope), {cache: file.includes('?v=') ? 'default' : 'reload'})));
     await self.skipWaiting();
   })());
 });

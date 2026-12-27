@@ -108,7 +108,7 @@ func TestLibraryIntegrity(t *testing.T) {
 						}
 					}
 				}
-				if len(lib.Sentences[c.ID]) == 0 {
+				if len(lib.lazy.ready.Load().sentences[c.ID]) == 0 {
 					t.Errorf("passage %s has no pre-split sentences", c.ID)
 				}
 			}
