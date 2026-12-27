@@ -10,9 +10,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -55,8 +53,7 @@ func cmdAndroidPrepare(args []string) error {
 	if err == nil && vf.Current != "" {
 		bgPath := filepath.Join("android", "app", "build.gradle")
 		if raw, err := os.ReadFile(bgPath); err == nil {
-			parts := parseSemver(vf.Current)
-			code := parts[0]*10000 + parts[1]*100 + parts[2]
+			code := androidVersionCode(vf.Current)
 			bg := regexp.MustCompile(`versionCode\s+\d+`).ReplaceAllString(string(raw), fmt.Sprintf("versionCode %d", code))
 			bg = regexp.MustCompile(`versionName\s+"[^"]*"`).ReplaceAllString(bg, fmt.Sprintf(`versionName "%s"`, vf.Current))
 			if err := os.WriteFile(bgPath, []byte(bg), 0o644); err != nil {
@@ -66,6 +63,12 @@ func cmdAndroidPrepare(args []string) error {
 		}
 	}
 	return nil
+}
+
+// androidVersionCode is YYYYMMDDN, above every code from the semver era and below Android's limit.
+func androidVersionCode(version string) int {
+	parts := parseSemver(version)
+	return (parts[0]*10000+parts[1]*100+parts[2])*10 + parts[3]
 }
 
 func copyAndroidDist(src, dst string) error {
@@ -385,68 +388,6 @@ func ghAPI(args []string, input any, out any) error {
 		return nil
 	}
 	return lastErr
-}
-
-func cmdAutoPublish(args []string) error {
-	fs := flag.NewFlagSet("auto-publish", flag.ContinueOnError)
-	checkOnly := fs.Bool("check", false, "only report publish readiness")
-	dry := fs.Bool("dry", false, "build and verify without pushing")
-	minVer := fs.Int("min-versions", 1, "minimum pending versions before publishing")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	vf, err := readVersionsJSON(filepath.Join("data", "versions.json"))
-	if err != nil {
-		return err
-	}
-	var df deployFile
-	if raw, err := os.ReadFile(filepath.Join("data", "deploy.json")); err == nil {
-		_ = json.Unmarshal(raw, &df)
-	}
-	pending := 0
-	for _, v := range vf.Versions {
-		if compareSemver(v.Version, df.Web) > 0 {
-			pending++
-		}
-	}
-	needs := compareSemver(vf.Current, df.Web) > 0 && pending >= *minVer
-	fmt.Printf("检查：local=%s web=%s 待发版本=%d/%d\n", vf.Current, df.Web, pending, *minVer)
-	if *checkOnly || !needs {
-		return nil
-	}
-	if err := cmdVersions(nil); err != nil {
-		return err
-	}
-	if err := runCmd("", nil, "go", "run", "./cmd/site"); err != nil {
-		return err
-	}
-	if err := runCmd("", nil, "go", "test", "-count=1", "./..."); err != nil {
-		return err
-	}
-	if *dry {
-		fmt.Println("dry-run-ok", vf.Current)
-		return nil
-	}
-	if err := cmdPublish([]string{"release: Beta v" + vf.Current + "（自动发布）"}); err != nil {
-		return err
-	}
-	client := &http.Client{Timeout: 10 * time.Second}
-	for i := 0; i < 20; i++ {
-		time.Sleep(15 * time.Second)
-		if resp, err := client.Get("https://foliata.github.io/yaka/data/versions.js"); err == nil {
-			b, _ := io.ReadAll(resp.Body)
-			_ = resp.Body.Close()
-			if strings.Contains(string(b), `"current": "`+vf.Current+`"`) {
-				break
-			}
-		}
-	}
-	df.Web = vf.Current
-	df.WebAt = time.Now().Format("2006-01-02")
-	if err := writeJSONPretty(filepath.Join("data", "deploy.json"), df); err != nil {
-		return err
-	}
-	return cmdPublish([]string{"chore(release): 双端状态对齐 v" + vf.Current})
 }
 
 // cmdScenes replaces scenes/build.mjs (icon + favicon generation and scene orchestration).

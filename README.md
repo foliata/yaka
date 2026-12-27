@@ -64,7 +64,7 @@ go run .
 
 网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。除浏览器冒烟测试需要 Node.js 20+ 外，构建、同步和发布工具都由 Go 实现（`go run ./cmd/yaka`）。
 
-`main` 分支只接受 Pull Request：先在分支上提交、开 PR，再合并；不能直接推送、force push 或删除。仓库不使用 CI，提交前在本地运行 `npm run check`。
+`main` 分支只接受 Pull Request：先在分支上提交、开 PR，再合并；不能直接推送、force push 或删除。提交前在本地运行 `npm run check`。发版见[下文](#发版)。
 
 | 命令 | 用途 |
 | --- | --- |
@@ -73,6 +73,17 @@ go run .
 | `go run ./cmd/site && go test -count=1 ./...` | 构建并运行 Go 数据与界面测试 |
 | `node tests/browser-smoke.js` | 在构建后用 Playwright 和 Chromium 验证离线学习、旧书签、导入备份和品牌短片 |
 | `go run ./cmd/yaka android-prepare` | 把 MyGo 浏览器构建和视频装入 `android-www/` |
+
+## 发版
+
+- **稳定版**　每天凌晨 04:30（北京时间，GitHub 可能晚半小时左右）由 [Daily release](.github/workflows/deploy.yml) 从 `main` 发到 [foliata.github.io/yaka](https://foliata.github.io/yaka/)。`main` 没有新提交就跳过。合并 PR 不会上线，当天要补发就手动运行这个工作流。
+- **alpha**　任何分支每次推送都由 [Alpha](.github/workflows/alpha.yml) 检查，再发布到 [foliata.github.io/yaka-alpha](https://foliata.github.io/yaka-alpha/)。地址只有一个，显示最后推送的提交，网页标题写着分支和提交号。学习进度与正式站分开保存。应用里的「检查更新」、教材 PDF 和网页版链接仍指向正式站。
+- **版本号**　用发版当天的日期，如 `2026.12.27`，同一天再发加后缀，如 `2026.12.27.1`。`2.22.1` 等旧版本排在日期版本之前。
+- **更新记录**　写进 `data/next-release.txt`，第一行标题，以后每行一条，随 PR 合并，发版后自动清除。没有这个文件时用提交标题，略过 `chore`、`ci`、`docs`、`refactor`、`test` 等维护提交。
+
+发版提交经 PR 合入 `main`。正式站确认更新后打 tag，再构建 macOS 和 Windows 包并发布 Release。打 tag 之前失败的，下一次运行会接着发同一个版本。运行 `go run ./cmd/yaka daily-release --dry` 可以看下一版的计划。
+
+旧的 `auto-publish` 命令会直接推送 `main`，已经删除。Windows 发版机上每 30 分钟运行 `scripts/auto-publish.cmd` 的计划任务需要停用。
 
 ## 源码与内容
 

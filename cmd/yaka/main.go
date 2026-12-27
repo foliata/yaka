@@ -19,7 +19,7 @@ const usage = `yaka — Yaka 纯 Go 工程与数据工具链
   go run ./cmd/yaka versions
       校验 data/versions.json 与 data/library.yaka，刷新 data/deploy.json 课程计数
 
-  go run ./cmd/yaka bump --version X.Y.Z --entry-file <txt> [--dry]
+  go run ./cmd/yaka bump --version YYYY.MM.DD[.N] --entry-file <txt> [--dry]
       递增版本号并同步写入 data/versions.json、package.json、mygo.json 与 data/deploy.json
 
   go run ./cmd/yaka android-prepare
@@ -31,8 +31,11 @@ const usage = `yaka — Yaka 纯 Go 工程与数据工具链
   go run ./cmd/yaka publish [message] [--dry]
       通过 GitHub API 比对 blob 哈希并增量推送工作树
 
-  go run ./cmd/yaka auto-publish [--check] [--dry] [--min-versions N]
-      自动构建、校验并发布待上线版本
+  go run ./cmd/yaka daily-release [--dry]
+      每日稳定版：main 有新提交时打日期版本号、跑检查、经 PR 合并并构建 dist/。只在 Actions 里真正执行，本地用 --dry 看计划
+
+  go run ./cmd/yaka daily-finish --version YYYY.MM.DD[.N] --commit <sha>
+      确认正式站已更新，打 tag 并启动桌面应用打包
 
   go run ./cmd/yaka scenes [name ...]
       渲染 GLSL 场景并从 emblem 生成全套应用图标与 favicon
@@ -61,8 +64,10 @@ func main() {
 		err = cmdAndroidRelease(args)
 	case "publish":
 		err = cmdPublish(args)
-	case "auto-publish":
-		err = cmdAutoPublish(args)
+	case "daily-release":
+		err = cmdDailyRelease(args)
+	case "daily-finish":
+		err = cmdDailyFinish(args)
 	case "scenes":
 		err = cmdScenes(args)
 	case "-h", "--help", "help":
