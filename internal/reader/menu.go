@@ -146,6 +146,13 @@ func (a *App) cardOptions(c *ui.Context, l *study.Lesson) {
 			a.sheetOpen = false
 		}
 	}
+	if a.railed(c, l) {
+		left, right := a.railsOpen(c)
+		on := left || right
+		if toggle(c, "两侧导航", &on) {
+			a.setRails(on, on)
+		}
+	}
 	if row(c, "整课浏览", l.Title) {
 		a.search.filter = ""
 		a.router.Push("/unit")
@@ -239,7 +246,8 @@ func (a *App) keys(c *ui.Context) {
 	for _, k := range [][2]string{
 		{"空格", "显示或收起答案"}, {"← →", "上一张、下一张"}, {"1 – 4", "忘了、模糊、记得、轻松"},
 		{"M / R", "记得 / 忘了"}, {"⌘Z / Ctrl Z", "撤销刚才的评分"}, {"G", "挖空"},
-		{"S", "点词才看语法"}, {"F", "专注"}, {"F11", "全屏"}, {"?", "打开这一页"}, {"Esc", "返回或关闭"},
+		{"S", "点词才看语法"}, {"F", "专注"}, {"[  ]", "左侧、右侧导航"}, {`\`, "两侧一起收起或展开"},
+		{"F11", "全屏"}, {"?", "打开这一页"}, {"Esc", "返回或关闭"},
 	} {
 		ui.Row(c.Key(k[0])).MinHeight(actionHeight).Padding(0, 4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, k[1]).FontSize(bodySize).Grow(1)
@@ -280,34 +288,8 @@ func (a *App) modules(c *ui.Context, l *study.Lesson) {
 }
 
 func (a *App) lessonRows(c *ui.Context, list []*study.Lesson, current *study.Lesson) {
-	now := time.Now().UnixMilli()
 	for _, l := range list {
-		mastered, waiting := 0, 0
-		for _, card := range l.Cards {
-			rec := a.Progress[card.ID]
-			if rec.Grade >= 3 {
-				mastered++
-			}
-			if due(rec, now) {
-				waiting++
-			}
-		}
-		label := fullTitle(l)
-		color := theme.Text
-		b := ui.ButtonBase(c.Key(l.Path)).Label(label).Column().AlignItems(ui.Start).Gap(4).MinHeight(rowHeight).Padding(8, 12).Radius(radius)
-		if l == current {
-			b.Background(theme.Surface)
-			color = theme.Accent
-		}
-		if b.Children(func() {
-			ui.Text(c, label).FontWeight(500).TextColor(color)
-			ui.Row(c).Gap(8).Children(func() {
-				ui.Textf(c, "%d / %d 张", mastered, len(l.Cards)).FontSize(captionSize).TextColor(theme.TextMuted)
-				if waiting > 0 {
-					ui.Textf(c, "%d 待复习", waiting).FontSize(captionSize).TextColor(theme.Accent)
-				}
-			})
-		}).Clicked() {
+		if a.lessonRow(c, l, l.Cards, l == current).Clicked() {
 			a.sheetOpen = false
 			if current == nil {
 				a.start(l, 0)
@@ -319,4 +301,35 @@ func (a *App) lessonRows(c *ui.Context, list []*study.Lesson, current *study.Les
 			}
 		}
 	}
+}
+
+// lessonRow is a lesson with how far the learner is through cards, its own or those dealt from it.
+func (a *App) lessonRow(c *ui.Context, l *study.Lesson, cards []study.Card, current bool) ui.Element {
+	now := time.Now().UnixMilli()
+	mastered, waiting := 0, 0
+	for _, card := range cards {
+		rec := a.Progress[card.ID]
+		if rec.Grade >= 3 {
+			mastered++
+		}
+		if due(rec, now) {
+			waiting++
+		}
+	}
+	label := fullTitle(l)
+	color := theme.Text
+	b := ui.ButtonBase(c.Key(l.Path)).Label(label).KeepFocus().Column().AlignItems(ui.Start).Gap(4).MinHeight(rowHeight).Shrink(0).Padding(8, 12).Radius(radius)
+	if current {
+		b.Background(theme.Surface)
+		color = theme.Accent
+	}
+	return b.Children(func() {
+		ui.Text(c, label).FontWeight(500).TextColor(color)
+		ui.Row(c).Gap(8).Children(func() {
+			ui.Textf(c, "%d / %d 张", mastered, len(cards)).FontSize(captionSize).TextColor(theme.TextMuted)
+			if waiting > 0 {
+				ui.Textf(c, "%d 待复习", waiting).FontSize(captionSize).TextColor(theme.Accent)
+			}
+		})
+	})
 }

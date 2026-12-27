@@ -28,6 +28,7 @@ func desk(t *testing.T, w, h int) (*App, *ui.Tester, func(...string)) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.SeenRails = true // the tour has a test of its own
 	view := ui.NewTester(a.View, w, h)
 	return a, view, func(labels ...string) {
 		t.Helper()
