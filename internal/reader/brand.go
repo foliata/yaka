@@ -106,7 +106,7 @@ func (a *App) about(c *ui.Context) {
 				ui.Text(c, "Учим русский").Font(russian).FontSize(min(80, width*0.10)).TextColor(theme.Surface)
 				ui.Text(c, "跟着《大学俄语》前三册，背单词、词组和语法。").FontSize(18).LineHeight(1.5).TextColor(filmMuted)
 				if primary(c, "开始学习").Width(172).Height(heroHeight).Clicked() {
-					a.router.Replace("/")
+					a.leaveBrand()
 				}
 			})
 			for _, chapter := range [][4]string{
@@ -122,7 +122,7 @@ func (a *App) about(c *ui.Context) {
 					ui.Text(c, chapter[2]).Font(russian).FontSize(20).LineHeight(1.5).TextColor(theme.Surface)
 					ui.Text(c, chapter[3]).FontSize(bodySize).LineHeight(1.6).TextColor(filmMuted)
 					if chapter[0] == "课文" && filmControl(c, "开始学习 →") {
-						a.router.Replace("/")
+						a.leaveBrand()
 					}
 				})
 			}
@@ -154,6 +154,16 @@ func (a *App) about(c *ui.Context) {
 			}
 		})
 	})
+}
+
+// leaveBrand opens the study home. A visitor who landed here can still go back to the film.
+func (a *App) leaveBrand() {
+	if a.router.CanGoBack() {
+		a.router.Replace("/")
+	} else {
+		a.router.Push("/")
+	}
+	canonicalURL("/")
 }
 
 func filmControl(c *ui.Context, label string) bool {

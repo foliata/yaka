@@ -4,7 +4,7 @@
 <h1 align="center">Yaka</h1>
 <p align="center"><strong>Учим русский</strong> · 跟着《大学俄语》学俄语</p>
 <p align="center">
-  <a href="https://foliata.github.io/yaka/">开始学习</a>　·　<a href="https://foliata.github.io/yaka/#/download">下载应用</a>　·　<a href="https://foliata.github.io/yaka/#/about">关于 Yaka</a>
+  <a href="https://foliata.github.io/yaka/study">开始学习</a>　·　<a href="https://foliata.github.io/yaka/study#/download">下载应用</a>　·　<a href="https://foliata.github.io/yaka/">关于 Yaka</a>
 </p>
 
 <p align="center">

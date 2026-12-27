@@ -24,7 +24,12 @@ func main() {
 	}
 	if *addr != "" {
 		log.Printf("Yaka http://%s", *addr)
-		log.Fatal(http.ListenAndServe(*addr, http.FileServer(http.Dir("dist"))))
+		log.Fatal(http.ListenAndServe(*addr, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/study" { // GitHub Pages finds study.html by itself
+				r.URL.Path = "/study.html"
+			}
+			http.FileServer(http.Dir("dist")).ServeHTTP(w, r)
+		})))
 	}
 }
 
@@ -99,7 +104,7 @@ func build() error {
 		names := []string{"sw.js"}
 		if src == "web/launcher.tmpl" {
 			// Old bookmarks boot the same binary. Go translates their paths and query parameters.
-			names = strings.Fields("index.html home.html learn.html book.html hub.html modules.html unit.html words.html grammar.html translations.html texts.html plan.html sources.html brand.html download.html changelog.html single.html")
+			names = strings.Fields("index.html study.html home.html learn.html book.html hub.html modules.html unit.html words.html grammar.html translations.html texts.html plan.html sources.html brand.html download.html changelog.html single.html")
 		}
 		for _, name := range names {
 			if err = os.WriteFile(filepath.Join(stage, name), []byte(out.String()), 0644); err != nil {

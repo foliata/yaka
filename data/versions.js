@@ -1,6 +1,17 @@
 window.RU_ZH_VERSIONS = {
-  "current": "2.22.0",
+  "current": "2.22.1",
   "versions": [
+    {
+      "version": "2.22.1",
+      "label": "Beta v2.22.1",
+      "title": "打开网址先看品牌页，学习首页搬到 /study",
+      "date": "2026-12-26",
+      "items": [
+        "打开 foliata.github.io/yaka 会先看到列车片头和品牌页，点一下可以跳过。点「开始学习」进入学习首页，后退可以回来。",
+        "学习首页有了自己的地址 foliata.github.io/yaka/study，想直接开始学习可以收藏它，断网时也能打开。",
+        "指向具体课次的旧书签照常使用。桌面应用和安装到桌面的网页版直接进入学习首页。"
+      ]
+    },
     {
       "version": "2.22.0",
       "label": "Beta v2.22.0",

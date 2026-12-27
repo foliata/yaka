@@ -20,6 +20,7 @@ function serve() {
       let rel;
       try { rel = decodeURIComponent(req.url.split('?')[0]); } catch (err) { rel = '/'; }
       if (rel === '/') rel = '/index.html';
+      if (rel === '/study') rel = '/study.html';
       const file = path.resolve(root, '.' + rel);
       if (!file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
       fs.stat(file, (err, stat) => {
@@ -192,6 +193,25 @@ function watch(target, label) {
     await rendered();
     await app.mouse.click(100, 740);
     check('片头进入学习首页', await poll(() => app.url().endsWith('#/')));
+    await ready('');
+    check('根地址打开品牌页', app.url() === base + '#/about');
+    await app.mouse.click(160, 376);
+    await poll(() => app.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('loop-tall'))));
+    await rendered();
+    await app.mouse.click(100, 740);
+    check('开始学习进入 /study', await poll(() => app.url() === base + 'study#/'), app.url());
+    await app.reload();
+    await app.waitForSelector('#mygo canvas');
+    await rendered();
+    check('/study 刷新后仍是学习首页', app.url() === base + 'study#/', app.url());
+    await app.goBack();
+    check('后退回到品牌页', await poll(() => app.url() === base + '#/about'), app.url());
+    await ready('study');
+    check('直接打开 /study', app.url() === base + 'study#/', app.url());
+    await reader.setOffline(true);
+    await ready('study');
+    check('断网打开 /study', app.url() === base + 'study#/', app.url());
+    await reader.setOffline(false);
     await app.emulateMedia({ reducedMotion: 'reduce' });
     const requests = [];
     app.on('request', req => { if (req.url().endsWith('.mp4')) requests.push(req.url()); });
