@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
@@ -76,133 +77,143 @@ func (a *App) reading(c *ui.Context, l *study.Lesson) {
 	})
 }
 
-func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, wide bool) {
-	labels := []string{"原文出处", "词形原型", "本课词组"}
+// referenceLabels names what goes with a card. The lesson's own cards come last.
+func referenceLabels(card study.Card) []string {
 	switch {
 	case strings.HasPrefix(card.ID, "w:"):
-		labels = []string{"例句", "搭配", "变形", "本课单词"}
+		return []string{"例句", "搭配", "变形", "本课单词"}
 	case card.Exercise != nil:
-		labels = []string{"语法要点", "本课题目"}
+		return []string{"语法要点", "本课题目"}
 	case strings.HasPrefix(card.ID, "tr:"):
-		labels = []string{"题目来源", "本课题目"}
+		return []string{"题目来源", "本课题目"}
 	}
+	return []string{"原文出处", "词形原型", "本课词组"}
+}
+
+// referenceTabs shows the labels in a row and returns the one picked.
+func referenceTabs(c *ui.Context, labels []string, at int) int {
+	ui.Row(c).Height(actionHeight).Shrink(0).Gap(12).AlignItems(ui.Center).Children(func() {
+		for j, label := range labels {
+			btn := ui.ButtonBase(c.Key(label)).Label(label).KeepFocus().Height(actionHeight).Shrink(1)
+			if btn.Children(func() {
+				t := ui.Text(c, label).FontSize(13).FontWeight(600).SingleLine().TextColor(theme.TextMuted)
+				if at == j {
+					t.TextColor(theme.Accent)
+				}
+			}).Clicked() {
+				at = j
+			}
+		}
+	})
+	return at
+}
+
+// references shows them inside the card, where there are no rails.
+func (a *App) references(c *ui.Context, l *study.Lesson, card study.Card, scroll bool) {
+	labels := referenceLabels(card)
 	if l == a.session {
 		labels = labels[:len(labels)-1]
 	}
 	if a.reference >= len(labels) {
 		a.reference = 0
 	}
-	ui.Row(c).Height(actionHeight).Gap(16).AlignItems(ui.Center).Children(func() {
-		for j, label := range labels {
-			btn := ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).Shrink(1)
-			if btn.Children(func() {
-				t := ui.Text(c, label).FontSize(13).FontWeight(600).TextColor(theme.TextMuted)
-				if a.reference == j {
-					t.TextColor(theme.Accent)
-				}
-			}).Clicked() {
-				a.reference = j
-			}
-		}
-	})
+	a.reference = referenceTabs(c, labels, a.reference)
 	if !a.shown(l, card) {
 		return
 	}
 	name := labels[a.reference]
-	now := time.Now().UnixMilli()
-	content := func() {
-		switch name {
-		case "本课单词", "本课题目", "本课词组":
-			for i, item := range l.Cards {
-				if ui.ButtonBase(c.Key(strconv.Itoa(i))).Label(item.Front).Column().AlignItems(ui.Start).MinHeight(actionHeight).Gap(4).Children(func() {
-					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-						if rec := a.Progress[item.ID]; rec.Grade > 0 {
-							dot := ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(theme.TextMuted)
-							if due(rec, now) {
-								dot.Background(theme.Accent)
-							}
-						}
-						t := ui.Text(c, item.Front).Font(russian).FontSize(bodySize).MinWidth(0)
-						if i == a.current.Index {
-							t.TextColor(theme.Accent)
-						}
-					})
-					ui.Text(c, item.Back).Font(russian).TextColor(theme.TextMuted)
-				}).Clicked() {
-					a.show(l, i)
-				}
-			}
-		case "语法要点":
-			q := card.Exercise
-			ui.Text(c, q.SecTitle).Bold()
-			ui.Text(c, q.Concept).Font(russian).LineHeight(1.6)
-			for _, p := range q.Points {
-				ui.Text(c, p).Font(russian).LineHeight(1.6).Selectable()
-			}
-		case "变形":
-			if len(card.Forms) == 0 {
-				ui.Text(c, "本词没有变形表").TextColor(theme.TextMuted)
-			}
-			for i, t := range card.Forms {
-				paradigm(c.Key(i), t)
-			}
-			if card.Infinitive != "" {
-				formRow(c, "原形", card.Infinitive)
-			}
-		case "例句":
-			if len(card.Examples) == 0 {
-				ui.Text(c, "本词暂无例句").TextColor(theme.TextMuted)
-			}
-			for i, ex := range card.Examples {
-				ru, zh, _ := strings.Cut(ex, "\n")
-				ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
-					ui.Row(c).AlignItems(ui.Start).Children(func() {
-						ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, ru) })
-						if canSpeak {
-							a.speaker(c, ru, "")
-						}
-					})
-					if zh != "" {
-						ui.Text(c, zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
-					}
-				})
-			}
-		case "搭配":
-			if len(card.Collocations) == 0 {
-				ui.Text(c, "本词暂无搭配").TextColor(theme.TextMuted)
-			}
-			for i, col := range card.Collocations {
-				ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
-					ui.Row(c).AlignItems(ui.Start).Children(func() {
-						ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, col.Ru) })
-						if canSpeak {
-							a.speaker(c, col.Ru, "")
-						}
-					})
-					if col.Zh != "" {
-						ui.Text(c, col.Zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
-					}
-				})
-			}
-		case "原文出处":
-			if len(card.Sources) == 0 {
-				ui.Text(c, "暂无原文出处").TextColor(theme.TextMuted)
-			}
-			a.citations(c, card, true)
-		case "题目来源":
-			for _, d := range card.Detail {
-				if d[1] != "" {
-					formRow(c, d[0], d[1])
-				}
-			}
-		default:
-			a.lemmas(c, card)
-		}
-	}
-	if wide {
+	w, _ := c.Size()
+	content := func() { a.referenceBody(c, l, card, name, min(w, cardWidth)-2*gutter) }
+	if scroll {
 		ui.Scroll(c.Key(name + card.ID)).Grow(1).Gap(12).Children(content)
 	} else {
 		ui.Column(c).Gap(12).Children(content)
+	}
+}
+
+func (a *App) referenceBody(c *ui.Context, l *study.Lesson, card study.Card, name string, room float32) {
+	now := time.Now().UnixMilli()
+	switch name {
+	case "本课单词", "本课题目", "本课词组":
+		for i, item := range l.Cards {
+			if ui.ButtonBase(c.Key(strconv.Itoa(i))).Label(item.Front).Column().AlignItems(ui.Start).MinHeight(actionHeight).Gap(4).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
+					gradeDot(c, a.Progress[item.ID], now)
+					t := ui.Text(c, item.Front).Font(russian).FontSize(bodySize).MinWidth(0)
+					if i == a.current.Index {
+						t.TextColor(theme.Accent)
+					}
+				})
+				ui.Text(c, item.Back).Font(russian).TextColor(theme.TextMuted)
+			}).Clicked() {
+				a.show(l, i)
+			}
+		}
+	case "语法要点":
+		q := card.Exercise
+		ui.Text(c, q.SecTitle).Bold()
+		ui.Text(c, q.Concept).Font(russian).LineHeight(1.6)
+		for _, p := range q.Points {
+			ui.Text(c, p).Font(russian).LineHeight(1.6).Selectable()
+		}
+	case "变形":
+		if len(card.Forms) == 0 {
+			ui.Text(c, "本词没有变形表").TextColor(theme.TextMuted)
+		}
+		for i, t := range card.Forms {
+			paradigm(c.Key(i), t, room)
+		}
+		if card.Infinitive != "" {
+			formRow(c, "原形", card.Infinitive)
+		}
+	case "例句":
+		if len(card.Examples) == 0 {
+			ui.Text(c, "本词暂无例句").TextColor(theme.TextMuted)
+		}
+		for i, ex := range card.Examples {
+			ru, zh, _ := strings.Cut(ex, "\n")
+			ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
+				ui.Row(c).AlignItems(ui.Start).Children(func() {
+					ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, ru) })
+					if canSpeak {
+						a.speaker(c, ru, "")
+					}
+				})
+				if zh != "" {
+					ui.Text(c, zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
+				}
+			})
+		}
+	case "搭配":
+		if len(card.Collocations) == 0 {
+			ui.Text(c, "本词暂无搭配").TextColor(theme.TextMuted)
+		}
+		for i, col := range card.Collocations {
+			ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {
+				ui.Row(c).AlignItems(ui.Start).Children(func() {
+					ui.Column(c).Grow(1).Width(0).Children(func() { a.highlight(c, card.Front, col.Ru) })
+					if canSpeak {
+						a.speaker(c, col.Ru, "")
+					}
+				})
+				if col.Zh != "" {
+					ui.Text(c, col.Zh).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
+				}
+			})
+		}
+	case "原文出处":
+		if len(card.Sources) == 0 {
+			ui.Text(c, "暂无原文出处").TextColor(theme.TextMuted)
+		}
+		a.citations(c, card, true)
+	case "题目来源":
+		for _, d := range card.Detail {
+			if d[1] != "" {
+				formRow(c, d[0], d[1])
+			}
+		}
+	default:
+		a.lemmas(c, card)
 	}
 }
 
@@ -239,10 +250,17 @@ func formRow(c *ui.Context, label, value string) {
 }
 
 // paradigm lays a table out by rows. Four genders side by side would not fit the
-// reference column, so each value carries its own short label there.
-func paradigm(c *ui.Context, t study.FormTable) {
+// reference column, nor would long words, so each value carries its own short label there.
+func paradigm(c *ui.Context, t study.FormTable, room float32) {
 	ui.Column(c).Gap(4).Padding(0, 0, 8).Children(func() {
-		wide := len(t.Head) > 3
+		longest := 0
+		for _, r := range t.Rows {
+			for _, v := range r[min(1, len(r)):] {
+				longest = max(longest, utf8.RuneCountInString(study.Plain(v)))
+			}
+		}
+		n := float32(max(1, len(t.Head)-1))
+		wide := n > 2 || n > 1 && float32(longest)*10 > (room-52)/n-12
 		if !wide && len(t.Head) > 2 {
 			ui.Row(c).Gap(12).Children(func() {
 				ui.Text(c, t.Head[0]).Width(52).Shrink(0).FontSize(captionSize)

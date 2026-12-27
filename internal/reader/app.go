@@ -57,6 +57,7 @@ type App struct {
 	checking               bool
 	platform               int
 	revealed               bool
+	rails                  rails
 }
 
 func New(lib *study.Library, assets fs.FS) (*App, error) {
@@ -114,6 +115,7 @@ func (a *App) View(c *ui.Context) {
 		a.focus = false
 		a.gapMode = false
 		a.jumping = false
+		a.rails.touring = false
 	}
 	l := a.lesson(path)
 	studying := l != nil && l.Module != "texts"

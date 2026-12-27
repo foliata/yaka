@@ -7,7 +7,14 @@ const (
 	radius       = 12
 	actionHeight = 44
 	contentWidth = 720
-	desktopWidth = 1360
+	cardWidth    = 860
+	railWidth    = 280
+	railMin      = 208
+	railEdge     = 16
+	railGap      = 24
+	railSlide    = 96
+	gripArea     = 88
+	desktopWidth = cardWidth + 2*(railWidth+railGap+railEdge) // room for both rails without moving the card
 	desktopMin   = 960
 	headerHeight = 60
 	pageInset    = 20
@@ -51,6 +58,7 @@ var (
 	stressColor = ui.Hex("#e93121")
 	shade       = ui.RGBA(0, 0, 0, 0.26)
 	trackOff    = ui.Hex("#c9c4be")
+	railGrip    = ui.Hex("#dcd8d3")
 	focusFill   = ui.RGBA(255, 255, 255, 0.09)
 	focusStress = ui.Hex("#ff8276")
 	mark        = ui.Hex("#fff1d6")

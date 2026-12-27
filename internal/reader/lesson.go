@@ -80,12 +80,18 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 	}
 	w, h := c.Size()
 	large := w >= desktopMin
-	wide := large && l.Book > 0 && !a.focus
+	railed := a.railed(c, l)
+	wide := railed && l.Book > 0
 	i := a.current.Index
 	card := l.Cards[i]
+	if railed {
+		a.steerRails(c)
+	}
+	left, right := a.railsOpen(c)
 	switch {
 	case wide:
-		ui.Row(c).Height(headerHeight).AlignItems(ui.Center).Gap(12).Children(func() {
+		ui.Row(c).Height(headerHeight).Padding(0, railEdge+12).AlignItems(ui.Center).Gap(12).Children(func() {
+			a.barTitle(c, l, !left)
 			if ui.ButtonBase(c).Label("返回").Gap(12).Height(actionHeight).Children(func() {
 				ui.Image(c, a.logo).Size(36, 36)
 				ui.Text(c, "Yaka").Bold().FontSize(18)
@@ -103,6 +109,10 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 			}
 		})
 	default:
+		bar := float32(8)
+		if railed {
+			bar = railEdge
+		}
 		title := fullTitle(l)
 		sheet := "选择课次"
 		if l.Book == 0 {
@@ -111,23 +121,20 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 		if card.Exercise != nil && l != a.session {
 			title = l.Title + " · " + card.Exercise.SecTitle
 		}
-		ui.Column(c).Padding(0, 8).Children(func() { a.topBar(c, title, sheet, false) })
+		ui.Column(c).Padding(0, bar).Children(func() { a.topBar(c, title, sheet, false) })
 	}
 	a.shortcuts(c, l, i, at, order)
-	ui.Row(c).Grow(1).MinHeight(0).Gap(24).AlignItems(ui.Stretch).Justify(ui.Center).Children(func() {
-		if wide {
-			list := a.library.Books[l.Book-1].Lessons[l.Module]
-			ui.Column(c).WidthPercent(20).Padding(16, 0, 16, 8).Gap(12).Children(func() {
-				ui.Row(c).Height(actionHeight).Padding(0, 12).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "课次").Bold().Grow(1)
-					ui.Textf(c, "%d 课", len(list)).TextColor(theme.TextMuted).FontSize(captionSize)
-				})
-				ui.Scroll(c.Key(l.Module)).Grow(1).Children(func() { a.lessonRows(c, list, l) })
-			})
+	stage := ui.Row(c).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Justify(ui.Center)
+	if railed {
+		stage.Padding(0, railEdge)
+	}
+	stage.Children(func() {
+		if railed {
+			a.rail(c, true, left, func() { a.lessonsRail(c, l) })
 		}
 		center := ui.Column(c).Width(0).Grow(1).MinWidth(0)
 		if large && !a.focus {
-			center.Padding(16, 0).MaxWidth(860)
+			center.Padding(16, 0).MaxWidth(cardWidth)
 		}
 		center.Children(func() {
 			panel := ui.Column(c).Fill().Background(c.Theme().Surface).Clip()
@@ -144,7 +151,7 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 				if !a.focus {
 					ui.Box(c).Height(3).WidthPercent(100 * float32(at+1) / float32(len(order))).Background(stressColor).Radius(2)
 				}
-				side := wide || a.focus || a.quizzing(l)
+				side := railed || a.focus || a.quizzing(l)
 				var refHeight float32
 				if !side && shown && card.Phrase != nil && h >= 580 {
 					refHeight = min(240, h*0.27)
@@ -177,15 +184,36 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 					ui.Column(c).Height(refHeight).Padding(0, gutter, 12).Gap(8).Children(func() { a.references(c, l, card, true) })
 				}
 			})
+			if railed {
+				a.tourKeys(c)
+			}
 		})
-		if wide {
-			ui.Column(c).WidthPercent(25).Gap(8).Padding(16, 4, 16, 0).Children(func() {
+		if railed {
+			a.rail(c, false, right, func() {
 				if len(order) > 0 {
-					a.references(c, l, card, true)
+					a.cardsRail(c, l, card, order)
 				}
 			})
 		}
 	})
+}
+
+// barTitle names the lesson in the bar while the rail that shows it is away.
+func (a *App) barTitle(c *ui.Context, l *study.Lesson, on bool) {
+	if !on {
+		return
+	}
+	w, _ := c.Size()
+	title := fullTitle(l)
+	if ui.ButtonBase(c.Key("bar title")).Label(title).KeepFocus().Absolute().Top(8).LeftPercent(50).TranslatePercent(-50, 0).
+		MaxWidth(min(w, desktopWidth) - 720).Height(actionHeight).Gap(4).
+		Transition(ui.ElementTransition{Enter: &ui.Motion{}, Exit: &ui.Motion{}}).
+		Children(func() {
+			ui.Text(c, title).FontSize(bodySize).FontWeight(600).SingleLine().MinWidth(0).Shrink(1)
+			ui.Icon(c, iconChevronDown).Size(16, 16).TextColor(theme.TextMuted)
+		}).Clicked() {
+		a.openSheet("选择课次")
+	}
 }
 
 func (a *App) setFocus(on bool) {

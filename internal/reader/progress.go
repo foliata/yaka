@@ -71,6 +71,7 @@ type history struct {
 	Prefs       *prefs              `json:"prefs,omitempty"`
 	Gaps        map[string][]int    `json:"gaps,omitempty"`
 	SeenVersion string              `json:"seenVersion,omitempty"`
+	SeenRails   bool                `json:"seenRails,omitempty"`
 }
 
 func (h *history) defaults() {

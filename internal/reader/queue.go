@@ -16,6 +16,10 @@ type prefs struct {
 	Scope   int  `json:"scope"` // the whole lesson, due or new cards
 	Shuffle bool `json:"shuffle"`
 	Tap     bool `json:"tap"` // hide the grammar of a word until it is tapped
+
+	HideLeft  bool   `json:"hideLeft,omitempty"`
+	HideRight bool   `json:"hideRight,omitempty"`
+	Rail      string `json:"rail,omitempty"` // what the right rail shows, the cards unless told otherwise
 }
 
 const (
