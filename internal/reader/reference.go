@@ -279,7 +279,20 @@ func paradigm(c *ui.Context, t study.FormTable) {
 	})
 }
 
-var posNames = map[string]string{"NOUN": "名词", "ADJ": "形容词", "VERB": "动词", "PRON": "代词", "NUM": "数词", "PROPN": "专有名词", "DET": "限定词"}
+var posNames = map[string]string{"NOUN": "名词", "ADJ": "形容词", "VERB": "动词", "PRON": "代词", "NUM": "数词", "PROPN": "专有名词", "DET": "限定词", "PRTF": "形动词"}
+
+func posLabel(e study.Usage) string {
+	name := posNames[e.Pos]
+	if e.Pos == "PRTF" {
+		switch e.Aspect {
+		case "ipf":
+			return name + " · 未完成体"
+		case "pf":
+			return name + " · 完成体"
+		}
+	}
+	return name
+}
 
 // lemmas lists the dictionary form of each word that changes, and both aspects of a verb.
 func (a *App) lemmas(c *ui.Context, card study.Card) {
@@ -304,12 +317,12 @@ func (a *App) lemmas(c *ui.Context, card study.Card) {
 					ui.Text(c, word+" →").Font(russian).FontSize(bodySize).TextColor(theme.TextMuted)
 				}
 				stressed(c, e.Lemma).FontSize(18).Selectable()
-				ui.Text(c, posNames[e.Pos]).FontSize(captionSize).TextColor(theme.TextMuted)
+				ui.Text(c, posLabel(e)).FontSize(captionSize).TextColor(theme.TextMuted)
 			})
 			if e.Zh != "" {
 				ui.Text(c, e.Zh).LineHeight(1.5).Selectable()
 			}
-			if e.Pos == "VERB" && e.Partner != "" {
+			if (e.Pos == "VERB" || e.Pos == "PRTF") && e.Partner != "" {
 				label := "完成体"
 				if e.Aspect == "pf" {
 					label = "未完成体"

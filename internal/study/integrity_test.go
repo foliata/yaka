@@ -180,6 +180,20 @@ func TestLibraryIntegrity(t *testing.T) {
 	if len(lib.Usage) < 500 || len(lib.Usage["заниматься"]) == 0 || len(lib.Usage["страдает"]) == 0 {
 		t.Errorf("usage forms incomplete: len=%d", len(lib.Usage))
 	}
+	for _, tc := range []struct{ form, lemma, aspect string }{
+		{"называемый", "называ́ть", "ipf"},
+		{"изучаемого", "изуча́ть", "ipf"},
+	} {
+		found := false
+		for _, u := range lib.Usage[tc.form] {
+			if u.Pos == "PRTF" && u.Lemma == tc.lemma && u.Aspect == tc.aspect {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("usage form %s missing PRTF entry: %+v", tc.form, lib.Usage[tc.form])
+		}
+	}
 	if !slices.Contains(lib.Lemmas["шел"], "идти") {
 		t.Errorf("missing lemmatization шел -> идти")
 	}

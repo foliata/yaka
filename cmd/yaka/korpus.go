@@ -253,7 +253,7 @@ func inspectStageInventory(stage string) (map[string]int, int, error) {
 }
 
 // buildUsageFormsJS builds usage-forms.js inside stage directly from korpus
-// lexicon/lexemes.jsonl + shared/lemmas.tsv (pure-Go port of scripts/build-usage-forms.mjs).
+// lexicon/lexemes.jsonl + shared/lemmas.tsv + participles.js.
 func buildUsageFormsJS(korpusDir, stageDir string) error {
 	wordRe := regexp.MustCompile(`(?:[А-Яа-яЁёA-Za-z0-9]|\[[А-Яа-яЁё]\])+(?:[-–—](?:[А-Яа-яЁёA-Za-z0-9]|\[[А-Яа-яЁё]\])+)*`)
 	deckRe := regexp.MustCompile(`^(lesson\d+|b1lesson\d+|b2lesson\d+|deck)\.js$`)
@@ -323,13 +323,13 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 			continue
 		}
 		var rec struct {
-			ID      string            `json:"id"`
-			Ru      string            `json:"ru"`
-			Pos     string            `json:"pos"`
-			Aspect  string            `json:"aspect"`
-			Partner string            `json:"partner"`
+			ID      string                `json:"id"`
+			Ru      string                `json:"ru"`
+			Pos     string                `json:"pos"`
+			Aspect  string                `json:"aspect"`
+			Partner string                `json:"partner"`
 			Senses  []struct{ Zh string } `json:"senses"`
-			Forms   map[string]any    `json:"forms"`
+			Forms   map[string]any        `json:"forms"`
 		}
 		if err := json.Unmarshal(line, &rec); err != nil {
 			continue
@@ -394,6 +394,13 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		Partner string `json:"partner,omitempty"`
 		Zh      string `json:"zh,omitempty"`
 	}
+	truncateZh := func(s string) string {
+		rs := []rune(s)
+		if len(rs) > 36 {
+			return string(rs[:35]) + "…"
+		}
+		return s
+	}
 	aspectOverrides := map[string]string{"полистать": "листа́ть"}
 	forms := map[string][]usageOut{}
 	addForm := func(key string, x *lexItem) {
@@ -410,12 +417,7 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 			}
 		}
 		if x.Zh != "" {
-			rs := []rune(x.Zh)
-			if len(rs) > 36 {
-				e.Zh = string(rs[:35]) + "…"
-			} else {
-				e.Zh = x.Zh
-			}
+			e.Zh = truncateZh(x.Zh)
 		}
 		list := forms[key]
 		for _, y := range list {
@@ -459,21 +461,58 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		_ = lf.Close()
 	}
 
+	// Participle forms used by phrase cards, exported by korpus with their source verb.
+	partRaw, err := os.ReadFile(filepath.Join(stageDir, "participles.js"))
+	if err != nil {
+		return fmt.Errorf("read participles.js: %w", err)
+	}
+	parts, err := parseLegacyJSON[map[string][]usageOut](partRaw)
+	if err != nil {
+		return fmt.Errorf("parse participles.js: %w", err)
+	}
+	partKeys := make([]string, 0, len(parts))
+	for k := range parts {
+		partKeys = append(partKeys, k)
+	}
+	slices.Sort(partKeys)
+	participlesAdded := 0
+	for _, key := range partKeys {
+		k := norm(key)
+		if !needed[k] {
+			continue
+		}
+		for _, e := range parts[key] {
+			if e.Pos == "" {
+				e.Pos = "PRTF"
+			}
+			e.Zh = truncateZh(e.Zh)
+			dup := false
+			for _, y := range forms[k] {
+				if y.Lemma == e.Lemma && y.Pos == e.Pos {
+					dup = true
+					break
+				}
+			}
+			if !dup {
+				forms[k] = append(forms[k], e)
+				participlesAdded++
+			}
+		}
+	}
+
 	extra := map[string]usageOut{
-		"волге":      {Lemma: "Во́лга", Pos: "PROPN", Zh: "伏尔加河"},
-		"петру":      {Lemma: "Пётр", Pos: "PROPN", Zh: "彼得（人名）"},
-		"саша":       {Lemma: "Са́ша", Pos: "PROPN", Zh: "萨沙（人名）"},
-		"миша":       {Lemma: "Ми́ша", Pos: "PROPN", Zh: "米沙（人名）"},
-		"кому-чему":  {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
-		"кого-что":   {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
-		"кем-чем":    {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
-		"изучаемого": {Lemma: "изуча́ть", Pos: "VERB", Aspect: "ipf", Partner: "изучи́ть", Zh: "学习，研究（现在时被动形动词）"},
-		"изучаемом":  {Lemma: "изуча́ть", Pos: "VERB", Aspect: "ipf", Partner: "изучи́ть", Zh: "学习，研究（现在时被动形动词）"},
-		"весь":       {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
-		"всеми":      {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
-		"всех":       {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
-		"таким":      {Lemma: "тако́й", Pos: "PRON", Zh: "这样的，那样的"},
-		"дневном":    {Lemma: "дневно́й", Pos: "ADJ", Zh: "白天的，一日的"},
+		"волге":     {Lemma: "Во́лга", Pos: "PROPN", Zh: "伏尔加河"},
+		"петру":     {Lemma: "Пётр", Pos: "PROPN", Zh: "彼得（人名）"},
+		"саша":      {Lemma: "Са́ша", Pos: "PROPN", Zh: "萨沙（人名）"},
+		"миша":      {Lemma: "Ми́ша", Pos: "PROPN", Zh: "米沙（人名）"},
+		"кому-чему": {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
+		"кого-что":  {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
+		"кем-чем":   {Lemma: "кто-что", Pos: "PRON", Zh: "谁；什么（代词模板）"},
+		"весь":      {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
+		"всеми":     {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
+		"всех":      {Lemma: "ве́сь", Pos: "PRON", Zh: "整个，全部"},
+		"таким":     {Lemma: "тако́й", Pos: "PRON", Zh: "这样的，那样的"},
+		"дневном":   {Lemma: "дневно́й", Pos: "ADJ", Zh: "白天的，一日的"},
 	}
 	for k, e := range extra {
 		if needed[k] && len(forms[k]) == 0 {
@@ -507,7 +546,7 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	fmt.Printf("usage-forms: %d forms for %d phrase cards\n", len(keys), phraseCards)
+	fmt.Printf("usage-forms: %d forms for %d phrase cards (%d participle entries)\n", len(keys), phraseCards, participlesAdded)
 	return nil
 }
 

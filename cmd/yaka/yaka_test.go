@@ -87,8 +87,12 @@ func TestBuildUsageFormsJS(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(korpusDir, "content", "shared", "lemmas.tsv"), []byte("мамы\tма́ма\tc\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	deck := "window.RU_ZH_B1_LESSON1 = {\"cards\":[{\"ru\":\"м[а]ма и м[а]мы чит[а]ет\",\"zh\":\"妈妈和妈妈们在读\"}]};\n"
+	deck := "window.RU_ZH_B1_LESSON1 = {\"cards\":[{\"ru\":\"м[а]ма и м[а]мы чит[а]ет называемый\",\"zh\":\"妈妈和妈妈们在读所谓的\"}]};\n"
 	if err := os.WriteFile(filepath.Join(stageDir, "b1lesson1.js"), []byte(deck), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parts := `window.RU_ZH_PARTICIPLES = {"называемый":[{"lemma":"называ́ть","pos":"PRTF","aspect":"ipf","partner":"назва́ть","zh":"起名，命名","part":"part.pass.pres"}],"неиспользуемый":[{"lemma":"использова́ть","pos":"PRTF","aspect":"ipf","zh":"使用"}]};`
+	if err := os.WriteFile(filepath.Join(stageDir, "participles.js"), []byte(parts), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := buildUsageFormsJS(korpusDir, stageDir); err != nil {
@@ -130,16 +134,22 @@ func TestBuildUsageFormsJS(t *testing.T) {
 	if _, ok := out.Forms["никто"]; ok {
 		t.Fatal("unreferenced lexeme leaked into usage forms")
 	}
+	if got := out.Forms["называемый"]; len(got) != 1 || got[0].Pos != "PRTF" || got[0].Lemma != "называ́ть" || got[0].Aspect != "ipf" || got[0].Partner != "назва́ть" {
+		t.Fatalf("participle form = %+v", got)
+	}
+	if _, ok := out.Forms["неиспользуемый"]; ok {
+		t.Fatal("unreferenced participle leaked into usage forms")
+	}
 }
 
 func TestInspectStageInventory(t *testing.T) {
 	stage := t.TempDir()
 	files := map[string]string{
-		"deck.js":            `window.RU_ZH_DECK = {"cards":[{"ru":"а","zh":"啊"},{"ru":"б","zh":"波"}]};`,
-		"lesson12.js":        `window.RU_ZH_LESSON12 = {"cards":[{"ru":"в","zh":"维"}]};`,
-		"b1lesson1.js":       `window.RU_ZH_B1_LESSON1 = {"cards":[{"ru":"г","zh":"格"}]};`,
-		"b2lesson1.js":       `window.RU_ZH_B2_LESSON1 = {"cards":[{"ru":"д","zh":"德"},{"ru":"е","zh":"耶"}]};`,
-		"phrase-sources.js":  `window.RU_PHRASE_SOURCES_EXTRA = {"x":[{}],"y":[{}],"z":[]};`,
+		"deck.js":             `window.RU_ZH_DECK = {"cards":[{"ru":"а","zh":"啊"},{"ru":"б","zh":"波"}]};`,
+		"lesson12.js":         `window.RU_ZH_LESSON12 = {"cards":[{"ru":"в","zh":"维"}]};`,
+		"b1lesson1.js":        `window.RU_ZH_B1_LESSON1 = {"cards":[{"ru":"г","zh":"格"}]};`,
+		"b2lesson1.js":        `window.RU_ZH_B2_LESSON1 = {"cards":[{"ru":"д","zh":"德"},{"ru":"е","zh":"耶"}]};`,
+		"phrase-sources.js":   `window.RU_PHRASE_SOURCES_EXTRA = {"x":[{}],"y":[{}],"z":[]};`,
 		"not-a-deck-file.txt": "ignored",
 	}
 	for name, body := range files {

@@ -334,3 +334,33 @@ func TestBook1PhrasesAndSource(t *testing.T) {
 		t.Fatal("source link did not open the passage", view.Texts())
 	}
 }
+
+func TestPhraseParticipleUsage(t *testing.T) {
+	a, view, click := desk(t, 980, 900)
+	var lesson *study.Lesson
+	idx := -1
+	for _, l := range a.library.Lessons {
+		if l.Module != "phrases" {
+			continue
+		}
+		for i, card := range l.Cards {
+			if strings.Contains(study.Normalize(card.Front), "называемый") {
+				lesson, idx = l, i
+				break
+			}
+		}
+		if lesson != nil {
+			break
+		}
+	}
+	if lesson == nil {
+		t.Fatal("phrase card with называемый not found")
+	}
+	a.start(lesson, idx)
+	view.Frame()
+	click("显示答案", "词形原型")
+	want(t, view, "называ́ть", "形动词 · 未完成体", "完成体", "назва́ть")
+	if view.HasText("没有会变形的词") {
+		t.Fatal(view.Texts())
+	}
+}
