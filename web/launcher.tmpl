@@ -53,6 +53,8 @@ window.yakaPrint = html => {
   frame.onload = () => { frame.contentWindow.onafterprint = () => frame.remove(); frame.contentWindow.print(); };
   document.body.append(frame);
 };
+let saved;
+const kept = new Promise(done => { saved = done; });
 (async () => {
   const loading = document.getElementById('loading');
   try {
@@ -65,18 +67,15 @@ window.yakaPrint = html => {
       script.onerror = () => fail(new Error('wasm_exec.js'));
       document.head.append(script);
     });
-    const unzip = new Promise((done, fail) => {
-      const script = document.createElement('script');
-      script.src = 'program.js?v={{.Rev}}';
-      script.onload = done;
-      script.onerror = () => fail(new Error('program.js'));
-      document.head.append(script);
-    });
-    const compiled = unzip.then(async () => {
-      try {
-        if (WebAssembly.compileStreaming) return await WebAssembly.compileStreaming(yakaProgram('{{.Rev}}'));
-      } catch (error) { console.warn(error); }
-      return WebAssembly.compile(await (await yakaProgram('{{.Rev}}')).arrayBuffer());
+    const compiled = new Promise((done, fail) => {
+      const worker = new Worker('program.js?v={{.Rev}}');
+      worker.onerror = () => fail(new Error('program.js'));
+      worker.onmessage = ({data}) => {
+        if (data.program) done(data.program);
+        if (data.error) fail(new Error(data.error));
+        if (data.saved) { worker.terminate(); saved(); }
+      };
+      worker.postMessage('{{.Rev}}');
     });
     compiled.catch(() => {});
     await runtime;
@@ -92,7 +91,7 @@ window.yakaPrint = html => {
       document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
     }
     // Registered once the course is in, or the worker would fetch it a second time alongside.
-    if (offline) Promise.resolve(yakaProgram.saved).then(() => {
+    if (offline) kept.then(() => {
       navigator.serviceWorker.register('./sw.js');
       navigator.serviceWorker.ready.then(() => yakaFirst.keepLast());
     });

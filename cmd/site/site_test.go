@@ -45,7 +45,7 @@ func TestBuiltSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(launcher, []byte("yakaProgram(")) {
+	if !bytes.Contains(launcher, []byte("program.js")) {
 		t.Fatal("launcher does not load the program")
 	}
 	if bytes.Contains(launcher, []byte("tango-audio.js")) {

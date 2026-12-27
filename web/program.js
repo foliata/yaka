@@ -1,6 +1,7 @@
 // The program travels as zstd, a quarter smaller than the gzip the host would make of it.
-// It unpacks while it arrives, so the browser compiles it on the way. The page and the
-// offline worker share this file, after the decoder (web/zstd/fzstd.js).
+// It unpacks while it arrives, so the browser compiles it on the way. The page runs
+// this in a worker, so that the first screen stays quick; the offline worker shares it.
+// The build puts the decoder in front (web/zstd/fzstd.js).
 self.yakaCache = rev => 'yaka-mygo-' + (self.registration?.scope || new URL('./', location.href).href) + '-' + rev;
 self.yakaProgram = async rev => {
   const plain = 'yaka.wasm?v=' + rev;
@@ -26,4 +27,16 @@ self.yakaProgram = async rev => {
   const program = new Response(body, {headers: {'Content-Type': 'application/wasm'}});
   if (cache) yakaProgram.saved = cache.put(plain, program.clone()).catch(() => {});
   return program;
+};
+self.yakaCompile = async rev => {
+  try {
+    if (WebAssembly.compileStreaming) return await WebAssembly.compileStreaming(yakaProgram(rev));
+  } catch (error) { console.warn(error); }
+  return WebAssembly.compile(await (await yakaProgram(rev)).arrayBuffer());
+};
+if (self.DedicatedWorkerGlobalScope) self.onmessage = async event => {
+  try { postMessage({program: await yakaCompile(event.data)}); }
+  catch (error) { postMessage({error: String(error)}); }
+  await yakaProgram.saved;
+  postMessage({saved: true});
 };
