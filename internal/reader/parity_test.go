@@ -330,7 +330,7 @@ func TestBook1PhrasesAndSource(t *testing.T) {
 	}
 	a.start(l, start)
 	view.Frame()
-	click("显示答案", "原文出处", "阅读原文")
+	click("显示答案", "原文与词形", "阅读原文")
 	if a.router.Path() == l.Path || !view.HasText("Это мама.") {
 		t.Fatal("source link did not open the passage", view.Texts())
 	}
@@ -359,7 +359,7 @@ func TestPhraseParticipleUsage(t *testing.T) {
 	}
 	a.start(lesson, idx)
 	view.Frame()
-	click("显示答案", "词形原型")
+	click("显示答案", "原文与词形")
 	want(t, view, "называ́ть", "形动词 · 未完成体", "完成体", "назва́ть")
 	if view.HasText("没有会变形的词") {
 		t.Fatal(view.Texts())

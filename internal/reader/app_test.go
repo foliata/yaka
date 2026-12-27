@@ -106,7 +106,7 @@ func TestStudyAndResume(t *testing.T) {
 	if !view.HasText("长发") {
 		t.Fatal(view.Texts())
 	}
-	click("дли́нные во́лосы", "下一页", "显示答案", "原文出处", "阅读原文")
+	click("дли́нные во́лосы", "下一页", "显示答案", "原文与词形", "阅读原文")
 	if !view.HasText("教材 PDF") {
 		t.Fatal(view.Texts())
 	}
