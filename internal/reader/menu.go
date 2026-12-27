@@ -11,6 +11,9 @@ import (
 )
 
 func (a *App) openSheet(name string) {
+	if name == "更多" {
+		a.warm() // search is one tap away
+	}
 	a.sheet = name
 	a.sheetOpen = true
 }

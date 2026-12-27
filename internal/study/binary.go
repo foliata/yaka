@@ -13,7 +13,7 @@ import (
 
 const (
 	binaryMagic   = "YAKA"
-	binaryVersion = 4
+	binaryVersion = 5
 )
 
 // Sentence holds one pre-split passage sentence, its normalized text,
@@ -112,7 +112,6 @@ func (lib *Library) splitPassageSentences(text string) []Sentence {
 type strPool struct {
 	index map[string]uint32
 	list  []string
-	size  int
 }
 
 func newStrPool() *strPool {
@@ -128,13 +127,13 @@ func (p *strPool) intern(s string) uint32 {
 	id := uint32(len(p.list))
 	p.index[s] = id
 	p.list = append(p.list, s)
-	p.size += len(s)
 	return id
 }
 
 type binWriter struct {
-	buf []byte
-	sp  *strPool
+	buf  []byte
+	sp   *strPool
+	next uint32 // the first string not yet written
 }
 
 func (w *binWriter) uvarint(v uint64) {
@@ -151,7 +150,17 @@ func (w *binWriter) varint(v int64) {
 
 func (w *binWriter) byte(b byte) { w.buf = append(w.buf, b) }
 
-func (w *binWriter) str(s string) { w.uvarint(uint64(w.sp.intern(s))) }
+// str writes 0 for a string seen for the first time, which is the next one in the
+// table, and otherwise its place there plus one.
+func (w *binWriter) str(s string) {
+	id := w.sp.intern(s)
+	if id == w.next {
+		w.byte(0)
+		w.next++
+		return
+	}
+	w.uvarint(uint64(id) + 1)
+}
 
 func (w *binWriter) strs(list []string) {
 	w.uvarint(uint64(len(list)))
@@ -223,14 +232,20 @@ func (w *binWriter) phrase(p Phrase) {
 	}
 }
 
-func packRawBlock(sp *strPool, body []byte) []byte {
-	hdr := &binWriter{buf: make([]byte, 0, 16+sp.size+len(sp.list)*2+len(body))}
-	hdr.uvarint(uint64(len(sp.list)))
-	hdr.uvarint(uint64(sp.size))
-	for _, s := range sp.list {
+// packRawBlock puts the strings that body added to the table in front of it.
+func packRawBlock(sp *strPool, from int, body []byte) []byte {
+	list := sp.list[from:]
+	size := 0
+	for _, s := range list {
+		size += len(s)
+	}
+	hdr := &binWriter{buf: make([]byte, 0, 16+size+len(list)*2+len(body))}
+	hdr.uvarint(uint64(len(list)))
+	hdr.uvarint(uint64(size))
+	for _, s := range list {
 		hdr.buf = append(hdr.buf, s...)
 	}
-	for _, s := range sp.list {
+	for _, s := range list {
 		hdr.uvarint(uint64(len(s)))
 	}
 	hdr.buf = append(hdr.buf, body...)
@@ -249,7 +264,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 
 	// --- Block 0: Core ---
 	coreSP := newStrPool()
-	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP}
+	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP, next: 1}
 
 	var (
 		nCards, nStrElems, nSrcElems, nForms, nFormRows, nDetail, nEx, nPhr, nWords, nStress, nCols int
@@ -389,11 +404,12 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 		core.str(v.Date)
 		core.strs(v.Items)
 	}
-	coreBytes := packRawBlock(coreSP, core.buf)
+	coreBytes := packRawBlock(coreSP, 0, core.buf)
 
 	// --- Block 1: Aux (SearchText + Maps only; index built lazily on first search) ---
-	auxSP := newStrPool()
-	aux := &binWriter{buf: make([]byte, 0, 512<<10), sp: auxSP}
+	// It goes on with the string table of the course, whose words it repeats.
+	shared := len(coreSP.list)
+	aux := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP, next: uint32(shared)}
 
 	var auxStrElems, auxSrcElems, auxUsageElems, auxGlossElems int
 	for _, list := range lib.Sources {
@@ -479,7 +495,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(g.Zh)
 		}
 	}
-	auxBytes := packRawBlock(auxSP, aux.buf)
+	auxBytes := packRawBlock(coreSP, shared, aux.buf)
 
 	out := make([]byte, 0, len(binaryMagic)+1+4+len(coreBytes)+len(auxBytes))
 	out = append(out, binaryMagic...)
@@ -505,6 +521,7 @@ type binReader struct {
 	b        []byte
 	pos      int
 	strs     []string
+	next     uint64
 	strArena []string
 	srcArena []Source
 	phrArena []Phrase
@@ -513,7 +530,8 @@ type binReader struct {
 	err      error
 }
 
-func openRawBlock(raw []byte) (*binReader, error) {
+// openRawBlock reads the string table of a block, which follows the strings before it.
+func openRawBlock(raw []byte, before []string) (*binReader, error) {
 	r := &binReader{b: raw}
 	nStrs := int(r.uvarint())
 	totalStrBytes := int(r.uvarint())
@@ -526,9 +544,10 @@ func openRawBlock(raw []byte) (*binReader, error) {
 	if totalStrBytes > 0 {
 		pool = unsafe.String(unsafe.SliceData(poolBytes), totalStrBytes)
 	}
-	strs := make([]string, nStrs)
+	strs := make([]string, len(before)+nStrs)
+	copy(strs, before)
 	off := 0
-	for i := 0; i < nStrs; i++ {
+	for i := len(before); i < len(strs); i++ {
 		l := int(r.uvarint())
 		if r.err != nil || off+l > totalStrBytes {
 			return nil, errors.New("corrupt string lengths in library.yaka")
@@ -537,6 +556,7 @@ func openRawBlock(raw []byte) (*binReader, error) {
 		off += l
 	}
 	r.strs = strs
+	r.next = max(1, uint64(len(before)))
 	return r, nil
 }
 
@@ -589,10 +609,17 @@ func (r *binReader) byte() byte {
 
 func (r *binReader) str() string {
 	id := r.uvarint()
-	if r.err != nil || id >= uint64(len(r.strs)) {
-		if r.err == nil {
-			r.err = fmt.Errorf("string id %d out of range", id)
-		}
+	if r.err != nil {
+		return ""
+	}
+	if id == 0 {
+		id = r.next
+		r.next++
+	} else {
+		id--
+	}
+	if id >= uint64(len(r.strs)) {
+		r.err = fmt.Errorf("string id %d out of range", id)
 		return ""
 	}
 	return r.strs[id]
@@ -749,7 +776,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	coreBytes := data[hdrLen : hdrLen+coreLen]
 	auxBytes := data[hdrLen+coreLen:]
 
-	r, err := openRawBlock(coreBytes)
+	r, err := openRawBlock(coreBytes, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -794,7 +821,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	lib = &Library{
 		ByPath:      make(map[string]*Lesson, 160),
 		PassageByID: make(map[string]string, 256),
-		lazy:        &lazy{aux: auxBytes},
+		lazy:        &lazy{aux: auxBytes, strs: r.strs},
 	}
 
 	for i := 0; i < len(lib.Books); i++ {

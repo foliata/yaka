@@ -14,7 +14,7 @@
 <body>
 <div id="mygo"></div>
 <div id="first" hidden></div>
-<div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="loading" role="status"><img src="icons/logo.webp" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
 <div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
 <script>
 {{.Script}}</script>
@@ -31,7 +31,7 @@ window.yakaFetch = address => fetch(address, {cache: 'no-store'}).then(res => re
 // The browser decodes the app's pictures (internal/reader/storage_js.go).
 window.yakaPictures = {
   ready: {},
-  first() { return ['icon-192.png', ...(yakaFirst.home() ? ['scenes/moscow.webp', 'scenes/neva.webp', 'scenes/birches.webp'] : [])]; },
+  first() { return ['logo.webp', ...(yakaFirst.home() ? ['scenes/moscow.webp', 'scenes/neva.webp', 'scenes/birches.webp'] : [])]; },
   async load(name, keep) {
     try {
       const picture = new Image();

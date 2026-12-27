@@ -10,7 +10,7 @@ import (
 )
 
 //go:embed data/library.yaka web/public/icons/film/table-*.webp
-//go:embed web/public/icons/icon-192.png web/public/icons/scenes/*.webp data/fonts/literata-cyrillic.ttf
+//go:embed web/public/icons/logo.webp web/public/icons/scenes/*.webp data/fonts/literata-cyrillic.ttf
 var assets embed.FS
 
 //go:embed web/public/icons/film/*.mp4

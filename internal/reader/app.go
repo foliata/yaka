@@ -68,7 +68,7 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 	if err := a.registerFont(); err != nil {
 		return nil, err
 	}
-	a.picture("icon-192.png", &a.logo)
+	a.picture("logo.webp", &a.logo)
 	a.base = lib
 	a.history.defaults()
 	if err := a.loadHistory(); err != nil {
@@ -86,10 +86,6 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 }
 
 func (a *App) View(c *ui.Context) {
-	if a.warmed != a.library { // the first frame goes out before the search index is built
-		a.warmed = a.library
-		time.AfterFunc(200*time.Millisecond, a.library.Warm)
-	}
 	c.SetTheme(theme)
 	if a.Window != nil && c.Shortcut(0, ui.KeyF11) {
 		a.Window.ToggleFullScreen()

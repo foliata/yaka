@@ -276,7 +276,17 @@ func TestTextSearchShowsSentence(t *testing.T) {
 	a.search.query = "волосы"
 	a.router.Push("/search")
 	view.Frame()
+	a.library.EnsureIndex()
+	view.Advance(2 * typingRest)
 	want(t, view, "— А волосы какие?")
+	// Another letter leaves these results up until the learner pauses.
+	a.search.query = "работа"
+	view.Frame()
+	want(t, view, "— А волосы какие?")
+	view.Advance(2 * typingRest)
+	if view.HasText("— А волосы какие?") {
+		t.Fatal("the results did not follow the query")
+	}
 }
 
 func TestWordCollocations(t *testing.T) {

@@ -19,9 +19,24 @@ type hit struct {
 
 type searchState struct {
 	query, filter, key string
+	shown              string // the query the matches answer
+	typed              string
+	at                 time.Time // when typed last changed
 	matches            []hit
 	scope              int
 	open               string // the source whose whole text is out
+}
+
+// typingRest is how long the learner pauses before the results follow the query, so
+// that laying them out never holds a letter back.
+const typingRest = 90 * time.Millisecond
+
+// warm builds the search index ahead of the first query.
+func (a *App) warm() {
+	if a.warmed != a.library {
+		a.warmed = a.library
+		go a.library.Warm()
+	}
 }
 
 func (a *App) results(c *ui.Context, path string) {
@@ -39,13 +54,26 @@ func (a *App) results(c *ui.Context, path string) {
 		if path == "/search" {
 			segments(c, &s.scope, "全部", "单词", "词组", "课文", "语法")
 		}
+		a.warm()
+		if q != s.typed {
+			s.typed, s.at = q, c.Now()
+		}
 		if q == "" {
 			return
 		}
 	}
 	now := time.Now().UnixMilli()
 	key := path + strconv.Itoa(s.scope) + ":" + q
+	rest := typingRest - c.Now().Sub(s.at)
+	if s.key != key && !review && (rest > 0 || !a.library.Ready()) {
+		c.After(max(rest, 16*time.Millisecond))
+		if s.shown == "" || !strings.HasPrefix(s.key, path+strconv.Itoa(s.scope)+":") {
+			return
+		}
+		key, q = s.key, s.shown
+	}
 	if s.key != key || review {
+		s.shown = q
 		s.key = key
 		s.matches = nil
 		if review {

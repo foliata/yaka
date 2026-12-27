@@ -14,6 +14,8 @@ var mygoEdits = []struct{ file, old, new string }{
 	{"ui/bitmap.go", "\t_ \"image/gif\"  // DecodeBitmap\n\t_ \"image/jpeg\" // DecodeBitmap\n\t_ \"image/png\"  // DecodeBitmap\n", ""},
 	{"ui/bitmap.go", "\t_ \"golang.org/x/image/bmp\"  // DecodeBitmap\n\t_ \"golang.org/x/image/webp\" // DecodeBitmap\n", ""},
 	{"ui/gif.go", "package ui\n", "//go:build !js\n\npackage ui\n"},
+	// Asking after errors each frame has the page wait for the graphics process.
+	{"internal/gpu/gl/gl.go", "\tif e := glGetError(); e != glNoError {\n\t\treturn fmt.Errorf(\"gl: drawing failed", "\tif e := uint32(glNoError); e != glNoError {\n\t\treturn fmt.Errorf(\"gl: drawing failed"},
 	// Screen readers (web/mygo/access_js.go).
 	{"internal/web/surface.go", "func (s *surface) UpdateAccessibility(*platform.AccessTree)  {}\n", ""},
 	{"internal/web/surface.go", "\ts.listen()\n\treturn s, nil\n", "\ts.listen()\n\ttime.AfterFunc(accessDelay, func() { w.b.sync(s.startAccess) })\n\treturn s, nil\n"},

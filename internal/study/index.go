@@ -22,6 +22,7 @@ type lazy struct {
 	mu    sync.Mutex
 	build *indexer
 	ready atomic.Pointer[searchIndex]
+	strs  []string // the string table of the course, which aux goes on with
 }
 
 type searchIndex struct {
@@ -38,11 +39,14 @@ func (lib *Library) EnsureIndex() {
 	}
 }
 
+// Ready reports whether Search can answer without building anything first.
+func (lib *Library) Ready() bool { return lib.lazy.ready.Load() != nil }
+
 // Warm builds the search index in slices of a few milliseconds and rests between
 // them, so that the page keeps answering. Run it on its own goroutine.
 func (lib *Library) Warm() {
 	for !lib.step(4 * time.Millisecond) {
-		time.Sleep(4 * time.Millisecond)
+		time.Sleep(time.Millisecond)
 	}
 }
 
@@ -76,21 +80,21 @@ func (lib *Library) ensureDict() {
 		if len(lib.lazy.aux) == 0 {
 			return
 		}
-		if err := lib.decodeDict(lib.lazy.aux); err != nil {
+		if err := lib.decodeDict(lib.lazy.aux, lib.lazy.strs); err != nil {
 			// A damaged dictionary leaves the course readable without lookups.
 			lib.Sources, lib.Usage, lib.Lemmas, lib.Glosses, lib.lazy.extra = nil, nil, nil, nil, nil
 		}
-		lib.lazy.aux = nil
+		lib.lazy.aux, lib.lazy.strs = nil, nil
 	})
 }
 
-func (lib *Library) decodeDict(raw []byte) (err error) {
+func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
 	defer func() {
 		if recover() != nil {
 			err = errors.New("corrupt dictionary in library.yaka")
 		}
 	}()
-	r, err := openRawBlock(raw)
+	r, err := openRawBlock(raw, before)
 	if err != nil {
 		return err
 	}

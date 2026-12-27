@@ -103,6 +103,8 @@ func TestStudyAndResume(t *testing.T) {
 	click("关闭", "返回", "更多", "查出处")
 	view.ClickAt(210, 96)
 	view.Type("длинная")
+	lib.EnsureIndex()
+	view.Advance(2 * typingRest)
 	if !view.HasText("长发") {
 		t.Fatal(view.Texts())
 	}
