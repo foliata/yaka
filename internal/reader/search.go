@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"html"
 	"log"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -190,7 +189,14 @@ func (a *App) results(c *ui.Context, path string) {
 	}
 }
 
-var pdfPath = regexp.MustCompile("^sources/[a-zA-Z0-9_-]+[.]pdf$")
+// ownPDF tells a page of the textbook that comes with the app from any other address.
+func ownPDF(path string) bool {
+	name, ok := strings.CutPrefix(path, "sources/")
+	name, pdf := strings.CutSuffix(name, ".pdf")
+	return ok && pdf && name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+	})
+}
 
 func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 	for i, source := range card.Sources {
@@ -225,7 +231,7 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 				}
 			}
 		}
-		if pdfPath.MatchString(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页") {
+		if ownPDF(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页") {
 			openPDF(source)
 		}
 	}
@@ -254,7 +260,7 @@ func (a *App) sourceResult(c *ui.Context, h hit, card study.Card, q string) {
 			full := a.passage(source.TextKey)
 			ui.Row(c.Key("place " + strconv.Itoa(i))).Wrap().GapX(16).AlignItems(ui.Center).Children(func() {
 				place := strings.Trim(source.Unit+" · "+source.Number, " ·")
-				if pdfPath.MatchString(source.PDF) {
+				if ownPDF(source.PDF) {
 					if link(c, place+"，原书第 "+source.Page+" 页") {
 						openPDF(source)
 					}

@@ -239,13 +239,21 @@ func (h *history) locate(l *study.Lesson, index int) {
 	}
 }
 
+// bookNumber reads "b1" to "b3", as the previous version kept a book.
+func bookNumber(s string) int {
+	if len(s) == 2 && s[0] == 'b' && s[1] >= '1' && s[1] <= '3' {
+		return int(s[1] - '0')
+	}
+	return 0
+}
+
 func previousPosition(lib *study.Library) position {
 	var last struct{ Book, Kind, Href string }
 	if readJSON("yaka-last-v1", &last) != nil {
 		return position{}
 	}
-	var n, lesson int
-	if _, err := fmt.Sscanf(last.Book, "b%d", &n); err != nil || n < 1 || n > 3 {
+	n, lesson := bookNumber(last.Book), 0
+	if n == 0 {
 		return position{}
 	}
 	var pos struct{ Lesson, Index int }

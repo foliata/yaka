@@ -19,7 +19,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	reader.Breathe()
 	mygo.App.WhenReady(func() {
+		reader.Breathe()
 		app, err := reader.New(library, assets)
 		if err != nil {
 			log.Fatal(err)

@@ -128,6 +128,11 @@ func TestSplit(t *testing.T) {
 	if err = lib.Supply(rest); err != nil || !lib.Whole() || len(lib.UsageOf("книгами")) == 0 {
 		t.Fatal("no dictionary after Supply", err)
 	}
+	for _, l := range lib.Lessons {
+		for i := range l.Cards {
+			l.Cards[i].Audio = l.Cards[i].Sound() // only the name comes along
+		}
+	}
 	if !reflect.DeepEqual(lib.Lessons, whole.Lessons) || !reflect.DeepEqual(lib.Versions, whole.Versions) || !reflect.DeepEqual(lib.PassageByID, whole.PassageByID) {
 		t.Error("the two parts make another course than the whole")
 	}

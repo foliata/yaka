@@ -5,6 +5,7 @@ import (
 	goimage "image"
 	"net/url"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"syscall/js"
 	"time"
@@ -80,17 +81,29 @@ func keepFirst(path string) {
 	}
 }
 
+// closeFirst has the first screen take no more taps: the app is about to read those it noted.
+func closeFirst() {
+	if done := js.Global().Get("yakaClose"); done.Truthy() {
+		done.Invoke()
+	}
+}
+
+// Breathe lets the page answer between two steps of the start, while the first screen
+// still takes taps.
+func Breathe() { time.Sleep(time.Millisecond) }
+
 // The launcher has loaded the font before the program starts, for the first screen.
 func (a *App) registerFont() error { return nil }
 
 var tidy struct {
 	timer *time.Timer
+	begun bool
 	size  uint64 // of the heap after the last collection here
 }
 
 // tidyUp collects garbage once the page has been still for a moment. The collector holds
-// the page for tens of milliseconds on a phone, so web/launcher.tmpl has it wait longer
-// while cards turn and lists scroll.
+// the page for tens of milliseconds on a phone, so it waits longer while cards turn and
+// lists scroll, and longest while the program starts (web/launcher.tmpl).
 func tidyUp() {
 	const still = 1200 * time.Millisecond
 	if tidy.timer != nil {
@@ -104,6 +117,10 @@ func tidyUp() {
 			runtime.GC()
 			runtime.ReadMemStats(&m)
 			tidy.size = m.HeapAlloc
+			if !tidy.begun {
+				tidy.begun = true
+				debug.SetGCPercent(250)
+			}
 		}
 	})
 }
@@ -115,6 +132,7 @@ func fetchRest(use func([]byte)) {
 		done.Release()
 		raw := make([]byte, args[0].Length())
 		js.CopyBytesToGo(raw, args[0])
+		js.Global().Set("yakaRest", js.Null()) // or the page keeps its copy, too
 		go use(raw)
 		return nil
 	})
@@ -147,8 +165,17 @@ func (a *App) picture(name string, dst **ui.Bitmap) {
 		if !data.Truthy() {
 			return
 		}
-		img := goimage.NewNRGBA(goimage.Rect(0, 0, data.Get("width").Int(), data.Get("height").Int()))
+		img := goimage.NewRGBA(goimage.Rect(0, 0, data.Get("width").Int(), data.Get("height").Int()))
 		js.CopyBytesToGo(img.Pix, data.Get("data"))
+		// The browser gives colors as they are without their opacity. Turned here, in place,
+		// they need no second copy.
+		for p := img.Pix; len(p) >= 4; p = p[4:] {
+			if a := uint32(p[3]); a != 255 {
+				for i := range 3 {
+					p[i] = uint8((uint32(p[i])*a + 127) / 255)
+				}
+			}
+		}
 		*dst = ui.NewBitmap(img)
 	}
 	pictures := js.Global().Get("yakaPictures")

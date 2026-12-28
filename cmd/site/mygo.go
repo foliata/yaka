@@ -24,6 +24,25 @@ var mygoEdits = []struct{ file, old, new string }{
 	// A phone fills the small atlas with every other card, and each time draws the frame
 	// twice and its letters anew.
 	{"internal/text/layout.go", "return scene.NewAtlas(1, 256, 256), scene.NewAtlas(4, 1, 1)", "return scene.NewAtlas(1, 1024, 1024), scene.NewAtlas(4, 1, 1)"},
+	// A caret that blinks keeps the graphics process awake, with a hundred megabytes at hand.
+	{"ui/editor_layout.go", "if phase < 30*time.Second {", "if phase < 10*blink {"},
+	// Linking tells of a shader that does not compile, too, without a wait for each.
+	{"internal/gpu/gl/gl.go", "if glGetShaderiv(s, glCompileStatus, &ok); ok == 0 {", "if ok = 1; ok == 0 {"},
+	// Nothing here is written by the customs of a region, and no dialog is MyGo's own.
+	{"internal/web/web.go", "\tintl := js.Global().Get(\"Intl\")\n", "\tintl := js.Undefined()\n"},
+	{"locale.go", "\t\tplatform.SetTexts(platformTexts(next.locale))\n", ""},
+	// What follows leaves out what a page of this app never does, for a smaller download.
+	// The app draws its icons, so SVGs need no text, markers or style sheets.
+	{"ui/svg.go", "\td, err := svg.Parse(data)\n", "\td, err := svg.ParseBasic(data)\n"},
+	{"ui/svg.go", "h: float32(h), fonts: newSVGFonts}, nil", "h: float32(h)}, nil"},
+	// MyGo's own few words need no plurals, nor the calendars and numbers of 430 locales.
+	{"locale.go", "out.FirstWeekday = i18n.FirstWeekday(out.Locale)", "out.FirstWeekday = time.Monday"},
+	{"locale.go", "out.HourCycle = i18n.HourCycle(out.Locale)", "out.HourCycle = 24"},
+	{"i18n/catalog.go", "if m, err := parseMessage(s); err == nil {\n\t\t\tmsgs[key] = m\n\t\t}", "msgs[key] = &Message{source: s}"},
+	{"i18n/catalog.go", "return m.format(locale, lang, args)", "return m.fill(args)"},
+	{"internal/platform/cookies.go", "net.ParseIP(host) != nil", "strings.Trim(host, \"0123456789.\") == \"\""},
+	{"internal/platform/cookies.go", "\t\"net\"\n", ""},
+	{"internal/accelerator/accelerator.go", "if _, err := fmt.Sscanf(lower[1:], \"%d\", &n); err == nil && n >= 1", "for _, d := range lower[1:] {\n\t\t\tn = min(10*n, 1000) + int(d-'0')\n\t\t}\n\t\tif n >= 1"},
 	// Screen readers (web/mygo/internal/web/access_js.go).
 	{"internal/web/surface.go", "func (s *surface) UpdateAccessibility(*platform.AccessTree)  {}\n", ""},
 	{"internal/web/surface.go", "\ts.listen()\n\treturn s, nil\n", "\ts.listen()\n\ttime.AfterFunc(accessDelay, func() { w.b.sync(s.startAccess) })\n\treturn s, nil\n"},
@@ -62,13 +81,21 @@ func patchedMyGo(dir string) (modfile string, err error) {
 	if err = os.CopyFS(copyDir, os.DirFS("web/mygo")); err != nil {
 		return "", err
 	}
+	// golang.org/x/text down to the one package a page needs, and that a small one.
+	textDir := filepath.Join(dir, "text")
+	if err = os.CopyFS(textDir, os.DirFS("web/modules/golang.org/x/text")); err != nil {
+		return "", err
+	}
+	if err = os.WriteFile(filepath.Join(textDir, "go.mod"), []byte("module golang.org/x/text\n\ngo 1.27\n"), 0644); err != nil {
+		return "", err
+	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		b, err := os.ReadFile(name)
 		if err != nil {
 			return "", err
 		}
 		if name == "go.mod" {
-			b = append(b, "\nreplace github.com/egoist/mygo => ./"+filepath.ToSlash(copyDir)+"\n"...)
+			b = append(b, "\nreplace github.com/egoist/mygo => ./"+filepath.ToSlash(copyDir)+"\nreplace golang.org/x/text => ./"+filepath.ToSlash(textDir)+"\n"...)
 		}
 		if err = os.WriteFile(filepath.Join(dir, name), b, 0644); err != nil {
 			return "", err

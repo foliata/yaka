@@ -24,6 +24,9 @@ func Split(raw []byte) (course, rest []byte, err error) {
 		copy.Cards = slices.Clone(l.Cards)
 		for j := range copy.Cards {
 			c := &copy.Cards[j]
+			if c.Audio != "" {
+				c.Audio = shortSound(*c)
+			}
 			switch l.Module {
 			case "words":
 				c.Examples, c.Collocations, c.Forms, c.Infinitive = nil, nil, nil, ""

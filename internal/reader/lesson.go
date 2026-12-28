@@ -363,7 +363,7 @@ func (a *App) question(c *ui.Context, l *study.Lesson, card study.Card, large bo
 		if tr {
 			text = card.Back
 		}
-		a.speaker(c, text, card.Audio)
+		a.speaker(c, text, card.Sound())
 	}
 	ru := func(front bool) {
 		if tr {
@@ -463,7 +463,7 @@ func (a *App) exercise(c *ui.Context, l *study.Lesson, card study.Card, large bo
 		text = card.Back
 	}
 	if canSpeak && a.revealed {
-		a.speaker(c, text, card.Audio)
+		a.speaker(c, text, card.Sound())
 	}
 	size := textSize(card.Front, false, large, true)
 	left, right, blank := strings.Cut(card.Front, "___")

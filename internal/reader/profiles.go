@@ -2,8 +2,6 @@ package reader
 
 import (
 	"bytes"
-	cryptorand "crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -205,7 +203,7 @@ func (a *App) legacyHistory() (history, error) {
 	old.migrate(&h)
 	if mode, _ := load("yaka-open-mode-v1"); string(mode) == "book" {
 		b, _ := load("yaka-book-default-v1")
-		fmt.Sscanf(string(b), "b%d", &h.DefaultBook)
+		h.DefaultBook = bookNumber(string(b))
 	}
 	if h.Gaps == nil {
 		h.Gaps = previousGaps()
@@ -321,11 +319,7 @@ func (a *App) profileNameError(name, excludeID string) string {
 
 func newProfileID(idx profileIndex) (string, error) {
 	for attempt := 0; attempt < 20; attempt++ {
-		b := make([]byte, 6)
-		if _, err := cryptorand.Read(b); err != nil {
-			return "", err
-		}
-		id := "p-" + hex.EncodeToString(b)
+		id := fmt.Sprintf("p-%012x", rand.Uint64N(1<<48))
 		if profilesForID(idx, id) < 0 {
 			return id, nil
 		}

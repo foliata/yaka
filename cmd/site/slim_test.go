@@ -74,12 +74,17 @@ func TestSlimKeepsTheProgramRunning(t *testing.T) {
 	if err := os.WriteFile(source, []byte(slimProgram), 0644); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.Command("go", "build", "-ldflags=-s -w", "-o", program, source)
-	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("%v\n%s", err, out)
-	}
-	run := func() string {
+	run := func(args ...string) string {
+		build := exec.Command("go", append(append([]string{"build", "-ldflags=-s -w", "-o", program}, args...), source)...)
+		build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if len(args) > 0 {
+			if err := slim(program, true); err != nil {
+				t.Fatal(err)
+			}
+		}
 		cmd := exec.Command(node, "--stack-size=8192", filepath.Join(runtime.GOROOT(), "lib/wasm/wasm_exec_node.js"), program)
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
 		out, err := cmd.CombinedOutput()
@@ -88,31 +93,25 @@ func TestSlimKeepsTheProgramRunning(t *testing.T) {
 		}
 		return string(out)
 	}
-	before, _ := os.Stat(program)
 	want := run()
+	before, _ := os.Stat(program)
 	if !strings.Contains(want, "main.main") || !strings.Contains(want, "nil pointer") {
 		t.Fatalf("the test program says %q", want)
 	}
-	if err := slim(program); err != nil {
+	replace := map[string]string{}
+	if direct, err := findDirectly(dir, replace); !direct || err != nil {
+		t.Fatal("runtime.findfunc is not the one findDirectly knows", err)
+	}
+	overlay, err := overlayFile(dir, replace)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := run(); got != want {
+	if got := run("-overlay=" + overlay); got != want {
 		t.Errorf("after slim: %q, want %q", got, want)
 	}
-	raw, _ := os.ReadFile(program)
-	_, from, to, err := dataSection(raw)
-	if err != nil {
-		t.Fatal(err)
+	after, _ := os.Stat(program)
+	t.Logf("%d bytes before, %d after", before.Size(), after.Size())
+	if after.Size() > before.Size()*9/10 {
+		t.Error("slim leaves the program as big as it was")
 	}
-	_, memory, err := readData(raw[from:to])
-	if err != nil {
-		t.Fatal(err)
-	}
-	zeros := 0
-	for _, b := range memory {
-		if b == 0 {
-			zeros++
-		}
-	}
-	t.Logf("%d bytes before, %d of %d bytes of memory are zero now", before.Size(), zeros, len(memory))
 }

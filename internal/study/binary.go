@@ -86,10 +86,7 @@ func (lib *Library) splitPassageSentences(text string) []Sentence {
 	var wordsBuf [48]string
 	start := 0
 	for start < len(text) {
-		end := len(text)
-		if loc := sentenceEnd.FindStringIndex(text[start:]); loc != nil {
-			end = start + loc[1]
-		}
+		end := start + sentenceEnd(text[start:])
 		s := strings.TrimSpace(text[start:end])
 		if s != "" {
 			norm := Normalize(s)
@@ -958,12 +955,9 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	return lib, nil
 }
 
-// isRussianWordRune matches the same character class as RussianWord without regex.
-func isRussianWordRune(r rune) bool {
-	return (r >= 'А' && r <= 'я') || r == 'Ё' || r == 'ё' || r == '\u0301' || r == '-'
-}
+func isRussianWordRune(r rune) bool { return isCyrillic(r) || r == '\u0301' || r == '-' }
 
-// russianWords extracts Russian tokens from s without regexp overhead.
+// russianWords extracts Russian tokens from s.
 func russianWords(s string, dst []string) []string {
 	dst = dst[:0]
 	start := -1

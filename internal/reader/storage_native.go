@@ -46,6 +46,10 @@ func save(key string, data []byte) error {
 
 func keepFirst(string) {}
 
+// closeFirst and Breathe have nothing to do: a window opens with the app in it.
+func closeFirst() {}
+func Breathe()    {}
+
 func (a *App) primeText() {}
 
 // tidyUp has nothing to do: the desktop apps collect on other cores.

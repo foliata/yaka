@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -36,7 +37,8 @@ func main() {
 	}
 }
 
-// overlayFile has the go command read other files in place of those of the repository.
+// overlayFile has the go command read other files in place of those of the repository, or
+// none where the other is "".
 func overlayFile(dir string, replace map[string]string) (string, error) {
 	full := map[string]string{}
 	for from, to := range replace {
@@ -44,9 +46,12 @@ func overlayFile(dir string, replace map[string]string) (string, error) {
 		if from, err = filepath.Abs(from); err != nil {
 			return "", err
 		}
-		if full[from], err = filepath.Abs(to); err != nil {
-			return "", err
+		if to != "" {
+			if to, err = filepath.Abs(to); err != nil {
+				return "", err
+			}
 		}
+		full[from] = to
 	}
 	b, err := json.Marshal(map[string]any{"Replace": full})
 	if err != nil {
@@ -54,6 +59,29 @@ func overlayFile(dir string, replace map[string]string) (string, error) {
 	}
 	file := filepath.Join(dir, "overlay.json")
 	return file, os.WriteFile(file, b, 0644)
+}
+
+// standIns puts the packages in web/std in the place of those of the standard library.
+func standIns(replace map[string]string) error {
+	return filepath.WalkDir("web/std", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(file, "_test.go") {
+			return err
+		}
+		pkg, err := filepath.Rel("web/std", filepath.Dir(file))
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(runtime.GOROOT(), "src", pkg)
+		old, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(old) == 0 {
+			return fmt.Errorf("标准库里没有 %s：%v", pkg, err)
+		}
+		for _, name := range old {
+			replace[name] = ""
+		}
+		replace[filepath.Join(dir, "browser.go")] = file
+		return nil
+	})
 }
 
 func build(alpha string, small bool) error {
@@ -133,7 +161,18 @@ func build(alpha string, small bool) error {
 	if err = pack(restFile, filepath.Join(stage, "rest.yaka.lzma"), small); err != nil {
 		return err
 	}
-	overlay, err := overlayFile(work, map[string]string{"data/library.yaka": courseFile})
+	replace := map[string]string{"data/library.yaka": courseFile}
+	if err = standIns(replace); err != nil {
+		return err
+	}
+	direct, err := findDirectly(work, replace)
+	if err != nil {
+		return err
+	}
+	if !direct {
+		log.Print("运行时的 findfunc 变了，程序会多占 4 MB 内存，请核对 cmd/site/slim.go")
+	}
+	overlay, err := overlayFile(work, replace)
 	if err != nil {
 		return err
 	}
@@ -144,7 +183,7 @@ func build(alpha string, small bool) error {
 	if err = cmd.Run(); err != nil {
 		return err
 	}
-	if err = slim(program); err != nil {
+	if err = slim(program, direct); err != nil {
 		log.Print("程序没有瘦身，会大一成左右：", err)
 	}
 	if err = pack(program, filepath.Join(stage, "yaka.wasm.lzma"), small); err != nil {

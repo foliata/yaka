@@ -2,7 +2,6 @@ package study
 
 import (
 	"io/fs"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -22,8 +21,6 @@ type Gloss struct {
 }
 
 type Usage struct{ Lemma, Pos, Zh, Aspect, Partner string }
-
-var RussianWord = regexp.MustCompile("[А-Яа-яЁё́-]+")
 
 func (lib *Library) loadIndex(files fs.FS) error {
 	var history struct {
@@ -150,8 +147,6 @@ func (lib *Library) Matches(card Card, q string) bool {
 	return false
 }
 
-var sentenceEnd = regexp.MustCompile(`[.!?…]+[»"]*\s+|\n+`)
-
 // Snippet returns the first sentence of a passage that answers the query, and the
 // Russian term to mark in it. A Chinese query finds the sentence through the glosses.
 func (lib *Library) Snippet(card Card, q string) (sentence, term string) {
@@ -210,10 +205,7 @@ func (lib *Library) Snippet(card Card, q string) (sentence, term string) {
 		cyr := hasCyrillic(term)
 		start := 0
 		for start < len(text) {
-			end := len(text)
-			if loc := sentenceEnd.FindStringIndex(text[start:]); loc != nil {
-				end = start + loc[1]
-			}
+			end := start + sentenceEnd(text[start:])
 			s := strings.TrimSpace(text[start:end])
 			ns := Normalize(s)
 			if strings.Contains(ns, term) || (cyr && lib.hasWordsNorm(ns, term)) {

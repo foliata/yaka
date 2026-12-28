@@ -1,10 +1,10 @@
 package reader
 
 import (
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/egoist/mygo/ui"
@@ -16,7 +16,17 @@ type token struct{ text, kind, ending string }
 
 var caseNames = []string{"主格", "属格", "与格", "宾格", "工具格", "前置格"}
 var caseOrdinals = []string{"第一格", "第二格", "第三格", "第四格", "第五格", "第六格"}
-var bracketed = regexp.MustCompile("^(.*?)（([^）]*)）$")
+
+// bracketed parts "вин. п.（кого）" into what is in front of the brackets and in them.
+func bracketed(s string) (core, tail string, ok bool) {
+	body, closed := strings.CutSuffix(s, "）")
+	from := strings.LastIndex(body, "）") + 1 // the last pair, when there are several
+	i := strings.Index(body[from:], "（")
+	if !closed || i < 0 {
+		return s, "", false
+	}
+	return body[:from+i], body[from+i+len("（"):], true
+}
 
 func hasLetters(s string) bool {
 	return strings.ContainsFunc(s, func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) })
@@ -42,13 +52,26 @@ func tokens(card study.Card) []token {
 	return out
 }
 
+// grammarRead keeps what grammarLines said: lists ask for the same few hundred labels
+// each time they scroll by a frame.
+var grammarRead sync.Map // of [2]string
+
 func grammarLines(label string) (kind, ending string) {
+	if lines, ok := grammarRead.Load(label); ok {
+		return lines.([2]string)[0], lines.([2]string)[1]
+	}
+	kind, ending = readGrammar(label)
+	grammarRead.Store(label, [2]string{kind, ending})
+	return kind, ending
+}
+
+func readGrammar(label string) (kind, ending string) {
 	var kinds []string
 	for _, part := range strings.FieldsFunc(label, func(r rune) bool { return r == '·' || r == '/' }) {
 		part = strings.TrimSpace(part)
 		core, tail := part, ""
-		if m := bracketed.FindStringSubmatch(part); m != nil {
-			core, tail = m[1], m[2]
+		if a, b, ok := bracketed(part); ok {
+			core, tail = a, b
 		}
 		found := -1
 		for i := range caseNames {

@@ -33,7 +33,7 @@ func (a *App) reading(c *ui.Context, l *study.Lesson) {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, item.Front).Font(russian).FontSize(titleSize).Bold().Grow(1).MinWidth(0)
 			if canSpeak {
-				a.speaker(c, item.Back, item.Audio)
+				a.speaker(c, item.Back, item.Sound())
 			}
 		})
 		if item.Back == "" {
@@ -233,14 +233,14 @@ func (a *App) highlight(c *ui.Context, term, text string) ui.Element {
 
 // marked colors the words of term in text. Inside a button it must not take the press.
 func (a *App) marked(c *ui.Context, term, text string) ui.Element {
-	words := study.RussianWord.FindAllString(study.Normalize(term), -1)
+	words := study.Words(study.Normalize(term))
 	// Marking every и or в would hide the words that matter.
 	if slices.ContainsFunc(words, func(w string) bool { return len([]rune(w)) > 2 }) {
 		words = slices.DeleteFunc(words, func(w string) bool { return len([]rune(w)) <= 2 })
 	}
 	var parts []ui.Span
 	start := 0
-	for _, loc := range study.RussianWord.FindAllStringIndex(text, -1) {
+	for _, loc := range study.WordSpans(text) {
 		word := study.Normalize(text[loc[0]:loc[1]])
 		if !slices.ContainsFunc(words, func(w string) bool { return a.library.SameWord(w, word) }) {
 			continue

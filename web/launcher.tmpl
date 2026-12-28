@@ -42,6 +42,7 @@ window.yakaPictures = {
       const pen = canvas.getContext('2d', {willReadFrequently: true});
       pen.drawImage(picture, 0, 0);
       const data = pen.getImageData(0, 0, canvas.width, canvas.height);
+      canvas.width = 0; // gives its memory back now
       if (keep) this.ready[name] = data;
       return data;
     } catch { return null; }
@@ -98,7 +99,7 @@ const kept = new Promise(done => { saved = done; });
         if (data.program) { given = true; done(data.program); }
         if (data.error) fail(Object.assign(new Error(data.error), {last: true})); // it has tried enough
         if (data.have) { have = data.have; moved = performance.now(); }
-        if (data.rest) rest(new Uint8Array(data.rest));
+        if (data.rest && rest) { rest(new Uint8Array(data.rest)); rest = null; }
         if (data.saved) { worker.terminate(); saved(); }
       };
       Promise.resolve(turn).then(() => worker.postMessage({rev: '{{.Rev}}', size}));
@@ -118,18 +119,23 @@ const kept = new Promise(done => { saved = done; });
     await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
     const go = new Go();
     go.importObject.yaka = yakaPen(go);
-    go.env = {GOGC: '250'}; // tidyUp collects the rest in quiet moments
+    go.env = {GOGC: '500'}; // nothing is collected before the page rests (tidyUp)
     const instance = await WebAssembly.instantiate(await compiled, go.importObject);
     // Let the tap just made show before the program takes the page over.
     await new Promise(done => document.hidden ? done() : requestAnimationFrame(() => setTimeout(done)));
     clearInterval(progress);
+    // The program calls this as it reads what the first screen noted (resumeEarly), and
+    // opens its window right after. Until then the first screen goes on answering.
+    window.yakaClose = () => {
+      yakaFirst.close();
+      pill.remove();
+      setTimeout(() => {
+        if (!document.querySelector('#mygo canvas')) return;
+        const swap = () => { loading.remove(); yakaFirst.remove(); };
+        document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
+      });
+    };
     const running = go.run(instance);
-    yakaFirst.close();
-    pill.remove();
-    if (document.querySelector('#mygo canvas')) {
-      const swap = () => { loading.remove(); yakaFirst.remove(); };
-      document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
-    }
     // Registered once the course is in, or the worker would fetch it a second time alongside.
     if (offline) kept.then(() => {
       navigator.serviceWorker.register('./sw.js');

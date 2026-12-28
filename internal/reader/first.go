@@ -114,7 +114,7 @@ func captionHTML(text string) string {
 }
 
 func firstCardOf(l *study.Lesson, card study.Card) firstCard {
-	out := firstCard{ID: card.ID, Say: study.Plain(card.Front), Audio: card.Audio}
+	out := firstCard{ID: card.ID, Say: study.Plain(card.Front), Audio: card.Sound()}
 	if card.Exercise != nil {
 		firstExercise(l, card, &out)
 		return out
@@ -247,6 +247,7 @@ type earlyGrade struct {
 // resumeEarly carries the first screen over: its grades go through rate like any
 // other, and the app opens on the card it was showing.
 func (a *App) resumeEarly() {
+	closeFirst()
 	var e early
 	key := profileEarlyKey(a.profiles.ActiveID)
 	if readJSON(key, &e) != nil || e.Path == "" && e.Sheet == "" {

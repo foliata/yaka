@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -82,10 +81,8 @@ type Library struct {
 
 var Modules = []string{"words", "phrases", "translation", "grammar", "texts"}
 var Names = map[string]string{"words": "单词", "phrases": "词组", "grammar": "语法", "translation": "翻译", "texts": "课文"}
-var stress = regexp.MustCompile("\\[([А-Яа-яЁё])\\]")
 
-func accent(s string) string { return stress.ReplaceAllString(s, "$1́") }
-func Plain(s string) string  { return strings.ReplaceAll(s, "́", "") }
+func Plain(s string) string { return strings.ReplaceAll(s, "́", "") }
 
 // Exports contain one or more window.NAME = JSON assignments. Decode only the
 // JSON value, never the surrounding JavaScript or any subsequent assignment.

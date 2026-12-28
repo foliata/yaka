@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"path"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -216,11 +215,22 @@ func (a *App) checkUpdate() {
 		a.Window.Update(func() {
 			a.checking = false
 			a.latest = "?"
-			if m := currentVersion.FindStringSubmatch(body); m != nil {
-				a.latest = m[1]
+			if v := currentVersion(body); v != "" {
+				a.latest = v
 			}
 		})
 	})
 }
 
-var currentVersion = regexp.MustCompile(`"current"\s*:\s*"([0-9.]+)"`)
+// currentVersion reads "current": "2026.12.28" out of data/versions.js, and nothing that
+// is not a version.
+func currentVersion(body string) string {
+	_, rest, _ := strings.Cut(body, `"current"`)
+	rest, ok := strings.CutPrefix(strings.TrimSpace(rest), ":")
+	rest, quoted := strings.CutPrefix(strings.TrimSpace(rest), `"`)
+	v, _, closed := strings.Cut(rest, `"`)
+	if !ok || !quoted || !closed || strings.Trim(v, "0123456789.") != "" {
+		return ""
+	}
+	return v
+}

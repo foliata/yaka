@@ -6,15 +6,39 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
 )
 
+// findDirectly has the runtime find a function by its number, which is what its address
+// is in WebAssembly, and not through a table with sixteen entries for each. The table
+// takes two megabytes, and a browser holds it twice. slim empties it then.
+func findDirectly(work string, replace map[string]string) (bool, error) {
+	name := filepath.Join(runtime.GOROOT(), "src/runtime/symtab.go")
+	b, err := os.ReadFile(name)
+	if err != nil {
+		return false, err
+	}
+	const from, to = "\tx := uintptr(pcOff) + datap.text - datap.minpc", "\t// Find the ftab entry.\n"
+	src := string(b)
+	i, j := strings.Index(src, from), strings.Index(src, to)
+	if i < 0 || j < i || strings.Count(src, from) != 1 || !strings.Contains(src[i:j], "\tidx := ffb.idx + uint32(ffb.subbuckets[i])\n") || !strings.Contains(src, "\tconst nsub = uintptr(len(findfuncbucket{}.subbuckets))\n") {
+		return false, nil
+	}
+	src = src[:i] + "\tidx := pcOff - datap.ftab[0].entryoff\n\n" + src[j:]
+	src = strings.Replace(src, "\tconst nsub = uintptr(len(findfuncbucket{}.subbuckets))\n", "", 1)
+	file := filepath.Join(work, "symtab.go")
+	replace[name] = file
+	return true, os.WriteFile(file, []byte(src), 0644)
+}
+
 // slim drops the tables that tell a crash report the file and line of a call, which
 // neither -s nor -w does and which are a fifteenth of the download. Reports still name
 // every function. What the garbage collector and stack growth read stays as it was.
-func slim(program string) error {
+// With direct it drops the table that findDirectly made useless, too.
+func slim(program string, direct bool) error {
 	if !strings.HasPrefix(runtime.Version(), "go1.27") {
 		return fmt.Errorf("%s 的程序表布局没有核对过，请对照 runtime/symtab.go 的 pcHeader 和 runtime2.go 的 _func 更新 cmd/site/slim.go", runtime.Version())
 	}
@@ -32,6 +56,11 @@ func slim(program string) error {
 	}
 	if err = dropLines(memory); err != nil {
 		return err
+	}
+	if direct {
+		if err = dropFinder(memory); err != nil {
+			return err
+		}
 	}
 	data := writeData(base, memory)
 	out := binary.AppendUvarint(slices.Clone(module[:head]), uint64(len(data)))
@@ -170,11 +199,15 @@ const (
 	inlineIndex = 2 // abi.PCDATA_InlTreeIndex
 )
 
+// pclntab is how the table of functions starts: a mark, then the sizes of an instruction
+// and of a pointer.
+var pclntab = []byte{0xf1, 0xff, 0xff, 0xff, 0, 0, 1, 8}
+
 // dropLines empties the file, line and inlining tables of every function. Offset 0
 // stands for a table that is not there.
 func dropLines(memory []byte) error {
 	le := binary.LittleEndian
-	at := bytes.Index(memory, []byte{0xf1, 0xff, 0xff, 0xff, 0, 0, 1, 8})
+	at := bytes.Index(memory, pclntab)
 	if at < 0 {
 		return errors.New("程序里找不到 pclntab")
 	}
@@ -211,6 +244,38 @@ func dropLines(memory []byte) error {
 			clear(memory[tables+int(off) : tableEnd(memory, tables+int(off))])
 		}
 	}
+	return nil
+}
+
+// dropFinder empties runtime.findfunctab. Every function takes up 1<<16 addresses there,
+// sixteen buckets of its number and sixteen zeros.
+func dropFinder(memory []byte) error {
+	le := binary.LittleEndian
+	at := bytes.Index(memory, pclntab)
+	if at < 0 {
+		return errors.New("程序里找不到 pclntab")
+	}
+	count, funcs := int(le.Uint64(memory[at+8:])), at+int(le.Uint64(memory[at+8+8*7:]))
+	var table []byte
+	first := le.Uint32(memory[funcs:])
+	for i := range count {
+		if le.Uint32(memory[funcs+8*i:]) != first+uint32(i) {
+			return errors.New("函数的编号不连续")
+		}
+		for range 16 {
+			table = append(le.AppendUint32(table, uint32(i)), make([]byte, 16)...)
+		}
+	}
+	// The first function has the number zero, and the last fewer buckets.
+	if count < 3 {
+		return errors.New("程序里没有函数")
+	}
+	table = table[16*20 : len(table)-16*20]
+	from := bytes.Index(memory, table)
+	if from < 0 {
+		return errors.New("程序里找不到 findfunctab")
+	}
+	clear(memory[from : from+len(table)])
 	return nil
 }
 
