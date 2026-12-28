@@ -329,16 +329,23 @@ func (a *App) sections() []section {
 // cardsRail lists the cards in play, and holds the references once the answer is out.
 func (a *App) cardsRail(c *ui.Context, l *study.Lesson, card study.Card, order []int) {
 	labels := referenceLabels(card)
-	last := len(labels) - 1
-	labels = append([]string{labels[last]}, labels[:last]...)
-	at := max(0, slices.Index(labels, a.Prefs.Rail))
+	cardsLabel := labels[len(labels)-1]
+	// Phrase cards lead with what the learner is studying. Other cards still
+	// start on the lesson's own list, with the references after it.
+	if card.Phrase == nil {
+		labels = append([]string{cardsLabel}, labels[:len(labels)-1]...)
+	}
+	at := slices.Index(labels, a.Prefs.Rail)
+	if at < 0 {
+		at = 0
+	}
 	picked := at
 	ui.Column(c).Shrink(0).Padding(0, 12).Children(func() { picked = referenceTabs(c, labels, at) })
 	if picked != at {
 		a.setPrefs(func(p *prefs) { p.Rail = labels[picked] })
 		at = picked
 	}
-	if at > 0 {
+	if labels[at] != cardsLabel {
 		a.rails.at = ""
 		if a.shown(l, card) {
 			ui.Scroll(c.Key(labels[at]+card.ID)).Grow(1).MinHeight(0).Gap(12).Padding(0, 12).Children(func() { a.referenceBody(c, l, card, labels[at], railRoom(c)-24) })

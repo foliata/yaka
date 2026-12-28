@@ -112,6 +112,110 @@ func TestRailsKeys(t *testing.T) {
 	sees(t, view, false, false)
 }
 
+func tabsRunLeftToRight(t *testing.T, view *ui.Tester, labels ...string) {
+	t.Helper()
+	last := float32(-1)
+	for _, label := range labels {
+		r, ok := view.Find(label)
+		if !ok {
+			t.Fatalf("missing tab %q in %q", label, view.Texts())
+		}
+		if r.X <= last {
+			t.Fatalf("tab %q is not to the right of the previous tab in %q", label, view.Texts())
+		}
+		last = r.X
+	}
+}
+
+func showsExact(view *ui.Tester, text string) bool {
+	return slices.Contains(view.Texts(), text)
+}
+
+// A phrase opens on what there is to know about it. Its lesson list remains
+// one tap away, and both tabs live in the same order as on a narrow window.
+func TestPhraseRailLeadsWithReference(t *testing.T) {
+	a, view, click := desk(t, 1500, 866)
+	l := a.library.ByPath["/book/3/phrases/1"]
+	card := l.Cards[0]
+	other := ""
+	for _, c := range l.Cards[1:] {
+		if c.Front != card.Front {
+			other = c.Front
+			break
+		}
+	}
+	if other == "" {
+		t.Fatal("need another phrase to tell the lesson list apart")
+	}
+	a.start(l, 0)
+	view.Frame()
+	tabsRunLeftToRight(t, view, "原文与词形", "本课词组")
+	if view.HasText("原文出处") {
+		t.Fatal("the reference must wait for the answer")
+	}
+	click("显示答案")
+	view.Frame()
+	want(t, view, "原文出处", "词形原型")
+	if showsExact(view, other) {
+		t.Fatal("the reference rail must not also show the lesson list", view.Texts())
+	}
+
+	click("本课词组")
+	view.Frame()
+	if a.Prefs.Rail != "本课词组" || view.HasText("原文出处") {
+		t.Fatalf("chose %q, texts %q", a.Prefs.Rail, view.Texts())
+	}
+	if !showsExact(view, other) {
+		t.Fatalf("missing lesson card %q in %q", other, view.Texts())
+	}
+
+	click("原文与词形")
+	view.Frame()
+	if a.Prefs.Rail != "原文与词形" || showsExact(view, other) {
+		t.Fatalf("chose %q, texts %q", a.Prefs.Rail, view.Texts())
+	}
+	want(t, view, "原文出处", "词形原型")
+}
+
+func TestNarrowPhraseReferencesKeepTabOrder(t *testing.T) {
+	a, view, click := desk(t, 800, 900)
+	l := a.library.ByPath["/book/3/phrases/1"]
+	card := l.Cards[0]
+	other := ""
+	for _, c := range l.Cards[1:] {
+		if c.Front != card.Front {
+			other = c.Front
+			break
+		}
+	}
+	if other == "" {
+		t.Fatal("need another phrase to tell the lesson list apart")
+	}
+	a.start(l, 0)
+	view.Frame()
+	click("显示答案")
+	view.Frame()
+	tabsRunLeftToRight(t, view, "原文与词形", "本课词组")
+	want(t, view, "原文出处", "词形原型")
+	if showsExact(view, other) {
+		t.Fatal("the reference must not also show the lesson list", view.Texts())
+	}
+
+	click("本课词组")
+	view.Frame()
+	if view.HasText("原文出处") {
+		t.Fatal("the lesson list replaced the reference", view.Texts())
+	}
+	if !showsExact(view, other) {
+		t.Fatalf("missing lesson card %q in %q", other, view.Texts())
+	}
+
+	click("原文与词形")
+	view.Frame()
+	tabsRunLeftToRight(t, view, "原文与词形", "本课词组")
+	want(t, view, "原文出处", "词形原型")
+}
+
 // A rail called back halfway turns round where it is, and the card keeps its place.
 func TestRailsTurnRoundHalfway(t *testing.T) {
 	for _, width := range []int{1500, 1200, 980} {
@@ -156,6 +260,8 @@ func TestSessionRails(t *testing.T) {
 	a.run(slices.Concat(one.Cards[:3], two.Cards[:3]), "学习计划", false, false)
 	view.Frame()
 	sees(t, view, true, true)
+	// A phrase rail opens on its reference; the lesson list is still one tap away.
+	click("本课词组")
 	want(t, view, fullTitle(one), fullTitle(two), one.Cards[1].Front)
 	for _, card := range one.Cards[:3] {
 		if view.HasText(card.Back) {
