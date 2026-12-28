@@ -2,6 +2,7 @@ package reader
 
 import (
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -37,8 +38,12 @@ const (
 func (a *App) setPrefs(change func(*prefs)) {
 	h := a.history
 	p := *h.Prefs
+	before := p.Scope
 	change(&p)
 	h.Prefs = &p
+	if p.Scope != before {
+		a.stayed = false
+	}
 	a.persist(h)
 }
 
@@ -97,8 +102,13 @@ func due(rec record, now int64) bool { return rec.Grade == 1 || rec.Grade > 0 &&
 
 // order lists the cards in play. It is worked out again only when the scope, the
 // filter or a grade changes, so turning a page never reshuffles the lesson.
+// A card just graded stays in the list so it does not vanish from under the learner.
 func (a *App) order(l *study.Lesson) []int {
-	key := fmt.Sprint(l.Path, len(l.Cards), a.Prefs.Scope, a.Prefs.Shuffle, a.filter, a.revision, a.seed)
+	keep := -1
+	if a.stayed && l != a.session && a.current.Path == l.Path && a.current.Index >= 0 && a.current.Index < len(l.Cards) {
+		keep = a.current.Index
+	}
+	key := fmt.Sprint(l.Path, len(l.Cards), a.Prefs.Scope, a.Prefs.Shuffle, a.filter, a.revision, a.seed, keep)
 	if key == a.orderKey {
 		return a.orderCache
 	}
@@ -108,7 +118,10 @@ func (a *App) order(l *study.Lesson) []int {
 	for i, card := range l.Cards {
 		if l != a.session {
 			rec := a.Progress[card.ID]
-			if a.Prefs.Scope == scopeDue && !due(rec, now) || a.Prefs.Scope == scopeNew && rec.Grade > 0 || q != "" && !a.library.Matches(card, q) {
+			if q != "" && !a.library.Matches(card, q) {
+				continue
+			}
+			if i != keep && (a.Prefs.Scope == scopeDue && !due(rec, now) || a.Prefs.Scope == scopeNew && rec.Grade > 0) {
 				continue
 			}
 		}
@@ -157,7 +170,7 @@ type undoGrade struct {
 	active *practiceRun
 }
 
-// rate records a grade and turns to the next card in play.
+// rate records a grade and keeps the card on screen until the learner moves on.
 func (a *App) rate(l *study.Lesson, i, g int) {
 	card := l.Cards[i]
 	old, had := a.Progress[card.ID]
@@ -169,35 +182,25 @@ func (a *App) rate(l *study.Lesson, i, g int) {
 		if a.persist(h) {
 			a.revision++
 			a.revealed = true
+			a.stayed = true
 		}
 		return
 	}
-	order := a.order(l)
-	next := -1
-	if at := slices.Index(order, i); at+1 < len(order) {
-		next = order[at+1]
-	} else if l != a.session && (a.Prefs.Scope == scopeDue && g > 1 || a.Prefs.Scope == scopeNew) && order[0] != i {
-		next = order[0]
-	}
 	undo := &undoGrade{path: l.Path, index: i, id: card.ID, record: old, had: had, active: a.Active}
-	if err := a.grade(l, i, g, next); err != nil {
+	if err := a.grade(l, i, g); err != nil {
 		a.message = "评分未保存 · " + err.Error()
 		return
 	}
 	a.message = ""
 	a.revision++
-	if next >= 0 {
-		a.move(l, next)
-		a.undo = undo
-		return
-	}
-	a.revealed = false
-	if l == a.session {
-		a.back()
-		return
-	}
+	a.stayed = true
 	a.undo = undo
-	a.openSheet("本课完成")
+	if l == a.session && a.Active != nil {
+		a.answers = maps.Clone(a.Active.Answers)
+		if a.answers == nil {
+			a.answers = map[string]int{}
+		}
+	}
 }
 
 func (a *App) undoRate(l *study.Lesson) {
@@ -215,8 +218,15 @@ func (a *App) undoRate(l *study.Lesson) {
 	if !a.persist(h) {
 		return
 	}
+	if l == a.session {
+		a.answers = map[string]int{}
+		if a.Active != nil {
+			a.answers = maps.Clone(a.Active.Answers)
+		}
+	}
 	a.revision++
 	a.move(l, u.index)
+	a.stayed = true
 	a.revealed = true
 }
 

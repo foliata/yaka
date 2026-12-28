@@ -244,7 +244,7 @@ func (a *App) persist(h history) bool {
 	return true
 }
 
-func (a *App) grade(l *study.Lesson, i, g, next int) error {
+func (a *App) grade(l *study.Lesson, i, g int) error {
 	id := l.Cards[i].ID
 	h := a.history
 	h.Progress = cloneProgress(h.Progress)
@@ -258,15 +258,12 @@ func (a *App) grade(l *study.Lesson, i, g, next int) error {
 	h.Progress[id] = rec
 	if l == a.session && h.Active != nil {
 		run := *h.Active
-		run.Answers = maps.Clone(a.answers)
+		run.Answers = maps.Clone(run.Answers)
+		if run.Answers == nil {
+			run.Answers = map[string]int{}
+		}
 		run.Answers[id] = g
 		h.Active = &run
-	}
-	if next >= 0 {
-		h.locate(l, next)
-	} else if l == a.session {
-		h.Active = nil
-		h.Last = position{}
 	}
 	return a.commit(h)
 }

@@ -73,6 +73,13 @@ func TestStudyAndResume(t *testing.T) {
 		t.Fatal(view.Texts())
 	}
 	click("记得")
+	if !view.HasText("1 / 7") {
+		t.Fatal("grading must keep the card", view.Texts())
+	}
+	click("下一页")
+	if !view.HasText("2 / 7") {
+		t.Fatal(view.Texts())
+	}
 	view = launch(980)
 	click("继续学习")
 	if !view.HasText("2 / 7") {
