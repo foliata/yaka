@@ -13,7 +13,7 @@ import (
 
 const (
 	binaryMagic   = "YAKA"
-	binaryVersion = 4
+	binaryVersion = 5
 )
 
 // Sentence holds one pre-split passage sentence, its normalized text,
@@ -566,6 +566,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(u.Zh)
 			aux.str(u.Aspect)
 			aux.str(u.Partner)
+			aux.str(u.Gov)
 		}
 	}
 	lemmaKeys := sortedMapKeys(lib.Lemmas)
@@ -1099,6 +1100,7 @@ func (lib *Library) EnsureIndex() {
 					Zh:      r.str(),
 					Aspect:  r.str(),
 					Partner: r.str(),
+					Gov:     r.str(),
 				}
 			}
 			lib.Usage[k] = list

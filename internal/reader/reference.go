@@ -347,6 +347,9 @@ func (a *App) lemmas(c *ui.Context, card study.Card) {
 			if e.Zh != "" {
 				ui.Text(c, e.Zh).LineHeight(1.5).Selectable()
 			}
+			if gov := strings.TrimSpace(e.Gov); gov != "" {
+				ui.Text(c, "接格："+gov).FontSize(mutedSize).TextColor(theme.TextMuted).Selectable()
+			}
 			if (e.Pos == "VERB" || e.Pos == "PRTF") && e.Partner != "" {
 				label := "完成体"
 				if e.Aspect == "pf" {

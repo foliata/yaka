@@ -22,7 +22,7 @@ type Gloss struct {
 	NormRu, NormZh string `json:"-"`
 }
 
-type Usage struct{ Lemma, Pos, Zh, Aspect, Partner string }
+type Usage struct{ Lemma, Pos, Zh, Aspect, Partner, Gov string }
 
 var RussianWord = regexp.MustCompile("[А-Яа-яЁё́-]+")
 
