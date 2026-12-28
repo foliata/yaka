@@ -255,7 +255,7 @@ func (a *App) confirmImport(h history, restoring bool) bool {
 	}
 	// Keep a recovery copy before a confirmed replacement of unreadable data.
 	if len(a.saved) > 0 {
-		if err := save(stateKey+"-unreadable", a.saved); err != nil {
+		if err := save(profileUnreadableKey(a.profiles.ActiveID), a.saved); err != nil {
 			a.message = err.Error()
 			return false
 		}

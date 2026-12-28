@@ -95,8 +95,20 @@ function watch(target, label) {
     await ready('words.html?book=b1&lesson=1&idx=0');
     await app.reload();
     await app.waitForSelector('#mygo canvas');
-    const state = () => app.evaluate(() => JSON.parse(localStorage.getItem('yaka-study-v2')));
-    await app.waitForFunction(() => localStorage.getItem('yaka-study-v2'));
+    const state = () => app.evaluate(() => {
+      const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1') || '{}');
+      return JSON.parse(localStorage.getItem('yaka-profile-' + (idx.activeId || 'default') + '-study-v2') || 'null');
+    });
+    await app.waitForFunction(() => {
+      const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1') || '{}');
+      return !!localStorage.getItem('yaka-profile-' + (idx.activeId || 'default') + '-study-v2');
+    });
+    check('旧进度迁入默认账号分桶', await app.evaluate(() => {
+      const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1') || 'null');
+      return !!idx && idx.activeId === 'default' && idx.profiles.length === 1 &&
+        !!localStorage.getItem('yaka-profile-default-study-v2') &&
+        !!localStorage.getItem('ru-zh-decks-v0.3');
+    }));
     await app.keyboard.press('Space');
     await app.keyboard.press('3');
     check('MyGo 离线评分与续学', await poll(async () => {
@@ -128,7 +140,7 @@ function watch(target, label) {
     await app.mouse.click(220, 594);
     check('短屏触控揭答与评分', await poll(async () => (await state()).progress['g:1:0']?.g === 3));
     await app.setViewportSize({width: 390, height: 844});
-    for (const route of ['plan','quiz','decks','import','search','sources','review','settings','download','changelog']) {
+    for (const route of ['plan','quiz','decks','import','search','sources','review','settings','profiles','download','changelog']) {
       await ready('#/' + route);
       check(route, app.url().endsWith('#/' + route));
     }
