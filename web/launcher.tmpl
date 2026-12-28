@@ -79,6 +79,8 @@ const kept = new Promise(done => { saved = done; });
   }, 300);
   try {
     const worker = new Worker('program.js?v={{.Rev}}');
+    // Private windows in Safari drop a cache nobody holds, and the worker leaves early.
+    if (offline) caches.open('yaka-mygo-' + new URL('./', location.href).href + '-{{.Rev}}').then(cache => { window.yakaHeld = cache; }).catch(() => {});
     // A slow connection carries the first card before the program behind it.
     if (!known) await Promise.race([yakaFirst.painted, new Promise(done => setTimeout(done, 3000))]);
     const runtime = new Promise((done, fail) => {

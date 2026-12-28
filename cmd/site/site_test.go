@@ -56,6 +56,9 @@ func TestBuiltSite(t *testing.T) {
 	}
 	// The page downloads the program and the dictionary once; the offline worker takes both
 	// from where the page left them. tests/browser-smoke.js watches the requests.
+	if st, err := packed.Stat(); err != nil || st.Size() > 3<<20 {
+		t.Errorf("the program takes more than 3 MB to download (DEC-29): %d", st.Size())
+	}
 	for _, file := range []string{"rest.yaka.lzma", "program.js", "sw.js"} {
 		if st, err := os.Stat(filepath.Join(dist, file)); err != nil || st.Size() == 0 {
 			t.Errorf("missing %s", file)
