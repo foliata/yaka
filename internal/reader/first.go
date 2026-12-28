@@ -229,9 +229,7 @@ func firstExercise(l *study.Lesson, card study.Card, out *firstCard) {
 	out.Back = b.String()
 }
 
-const earlyKey = "yaka-early-v1"
-
-// early is what the learner did on the first screen.
+// early is what the learner did on the first screen. Each account keeps its own.
 type early struct {
 	Path   string       `json:"path"`
 	Index  int          `json:"index"`
@@ -250,10 +248,11 @@ type earlyGrade struct {
 // other, and the app opens on the card it was showing.
 func (a *App) resumeEarly() {
 	var e early
-	if readJSON(earlyKey, &e) != nil || e.Path == "" && e.Sheet == "" {
+	key := profileEarlyKey(a.profiles.ActiveID)
+	if readJSON(key, &e) != nil || e.Path == "" && e.Sheet == "" {
 		return
 	}
-	drop(earlyKey)
+	remove(key)
 	for _, g := range e.Grades {
 		if l := a.library.ByPath[g.Path]; l != nil && l.Module != "texts" && g.Index >= 0 && g.Index < len(l.Cards) && g.Grade >= 1 && g.Grade <= 4 {
 			a.move(l, g.Index)

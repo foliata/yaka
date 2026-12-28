@@ -347,6 +347,8 @@ func TestAppendImport(t *testing.T) {
 
 func TestPreviousSettings(t *testing.T) {
 	a, _, _ := desk(t, 390, 844)
+	_ = remove(profilesKey)
+	_ = remove(profileStateKey(defaultProfileID))
 	for key, value := range map[string]string{
 		"yaka-settings-v1":         `{"displayMode":"both","scope":"new","shuffle":true}`,
 		"yaka-gap-v1":              "{\"длинные волосы\\u0001长发\":[1]}",

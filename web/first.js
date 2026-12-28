@@ -2,10 +2,16 @@
 // has arrived. It keeps no logic of its own beyond turning cards. Grades are noted
 // and go through the app once it runs (internal/reader/first.go).
 const yakaFirst = (() => {
-  const B = {{.Books}}, V = {{.Version}}, ICON = {{.Icons}}, KEY = 'yaka-early-v1';
+  const B = {{.Books}}, V = {{.Version}}, ICON = {{.Icons}};
   const box = document.getElementById('first'), loading = document.getElementById('loading');
   const read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
-  const state = read('yaka-study-v2'), prefs = state?.prefs || {};
+  // Each account on this device has its own record (internal/reader/profiles.go). Before the
+  // app has set accounts up, the one record there was goes to the first of them.
+  const accounts = () => read('yaka-profiles-v1');
+  const own = name => `yaka-profile-${accounts()?.activeId || 'default'}-${name}`;
+  const history = () => read(own('study-v2')) || (accounts() ? null : read('yaka-study-v2'));
+  const KEY = own('early-v1');
+  const state = history(), prefs = state?.prefs || {};
   const early = Object.assign({path: '', index: 0, shown: false, sheet: '', grades: []}, read(KEY));
   const old = !state && ['yaka-', 'ru-zh-'].some(p => { try { return Object.keys(localStorage).some(k => k.startsWith(p) && !/version|early|migrated/.test(k)); } catch { return false; } });
   const progress = {...state?.progress};
@@ -161,6 +167,6 @@ const yakaFirst = (() => {
     remove() { box.remove(); },
     // Keeps the lesson at hand ready for the next visit, online or not.
     keep(path) { if (known(path)) load(file(path)).catch(() => {}); },
-    keepLast() { this.keep(read('yaka-study-v2')?.last?.Path || ''); },
+    keepLast() { this.keep(history()?.last?.Path || ''); },
   };
 })();

@@ -326,7 +326,7 @@ func TestRecoverUnreadableLocalRecord(t *testing.T) {
 	if !app.confirmImport(restored, true) {
 		t.Fatal(app.message)
 	}
-	backup, err := load(stateKey + "-unreadable")
+	backup, err := load(profileUnreadableKey(defaultProfileID))
 	if err != nil || string(backup) != "broken" {
 		t.Fatal(string(backup), err)
 	}

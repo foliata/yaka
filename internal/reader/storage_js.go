@@ -43,10 +43,29 @@ func save(key string, data []byte) (err error) {
 	return nil
 }
 
-func drop(key string) {
-	var err error
+func remove(key string) (err error) {
 	defer browserError(&err)
-	js.Global().Get("localStorage").Call("removeItem", key)
+	storage := js.Global().Get("localStorage")
+	keys := []string{key}
+	if strings.HasPrefix(key, "yaka-") {
+		keys = append(keys, "ru-zh-cards-"+key[5:], "ru-zh-"+key[5:])
+	}
+	for _, k := range keys {
+		storage.Call("removeItem", k)
+	}
+	return nil
+}
+
+func removePrefix(prefix string) (err error) {
+	defer browserError(&err)
+	storage := js.Global().Get("localStorage")
+	for i := storage.Get("length").Int() - 1; i >= 0; i-- {
+		key := storage.Call("key", i)
+		if !key.IsNull() && strings.HasPrefix(key.String(), prefix) {
+			storage.Call("removeItem", key)
+		}
+	}
+	return nil
 }
 
 func openExternal(link string) { js.Global().Call("open", link, "_blank", "noopener") }

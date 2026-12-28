@@ -61,6 +61,12 @@ type App struct {
 	platform               int
 	revealed               bool
 	rails                  rails
+	profiles               profileIndex
+	profileError           string
+	profileNew             string
+	profileRenaming        string
+	profileRenameText      string
+	profileDeleting        string
 }
 
 func New(lib *study.Library, assets fs.FS) (*App, error) {
@@ -71,7 +77,12 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 	}
 	a.picture("logo.webp", &a.logo)
 	a.base = lib
+	a.profiles = defaultProfiles()
 	a.history.defaults()
+	if err := a.ensureProfiles(); err != nil {
+		a.readOnly = true
+		a.message = "无法读取本机账号，已暂停写入。"
+	}
 	if err := a.loadHistory(); err != nil {
 		a.readOnly = true
 		a.message = "无法读取本机记录，已暂停写入。"
@@ -167,6 +178,8 @@ func (a *App) page(c *ui.Context, r *ui.Route, path string) {
 		a.changelog(c)
 	case r.Match("/settings"):
 		a.settings(c)
+	case r.Match("/profiles"):
+		a.profilesPage(c)
 	case r.Match("/book/{id}/{module}"), r.Match("/book/{id}"):
 		id, _ := strconv.Atoi(r.Param("id"))
 		if id < 1 || id > 3 {

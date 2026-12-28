@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -71,10 +72,35 @@ func (a *App) picture(name string, dst **ui.Bitmap) {
 	}
 }
 
-func drop(key string) {
-	if dir, err := configDir(); err == nil {
-		os.Remove(filepath.Join(dir, "Yaka", key+".json"))
+func remove(key string) error {
+	dir, err := configDir()
+	if err != nil {
+		return err
 	}
+	dir = filepath.Join(dir, "Yaka")
+	for _, k := range []string{key, "ru-zh-cards-" + strings.TrimPrefix(key, "yaka-"), "ru-zh-" + strings.TrimPrefix(key, "yaka-")} {
+		if err := os.Remove(filepath.Join(dir, k+".json")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func removePrefix(prefix string) error {
+	dir, err := configDir()
+	if err != nil {
+		return err
+	}
+	matches, err := filepath.Glob(filepath.Join(dir, "Yaka", prefix+"*.json"))
+	if err != nil {
+		return err
+	}
+	for _, path := range matches {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 func atomicWrite(path string, data []byte) error {

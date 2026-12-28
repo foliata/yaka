@@ -133,6 +133,16 @@ func (a *App) settings(c *ui.Context) {
 		h.DefaultBook = book
 		a.persist(h)
 	}
+	name := ""
+	if at := profilesForID(a.profiles, a.profiles.ActiveID); at >= 0 {
+		name = a.profiles.Profiles[at].Name
+	}
+	if row(c, "本机账号", name) {
+		a.profileError = ""
+		a.profileRenaming = ""
+		a.profileDeleting = ""
+		a.router.Push("/profiles")
+	}
 	if row(c, "导入与备份", "") {
 		a.router.Push("/import")
 	}

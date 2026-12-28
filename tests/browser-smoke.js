@@ -70,6 +70,13 @@ function watch(target, label) {
   const results = [];
   const check = (name, ok, detail) => results.push((ok ? 'PASS ' : 'FAIL ') + name + (!ok && detail ? ' — ' + detail : ''));
 
+  // 当前账号的学习记录
+  const record = target => target.evaluate(() => {
+    const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1') || '{}');
+    return JSON.parse(localStorage.getItem('yaka-profile-' + (idx.activeId || 'default') + '-study-v2') || 'null');
+  });
+  const grades = r => Object.values(r?.progress || {}).map(x => x.g).sort().join();
+
   try {
     const reader = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
     const app = await reader.newPage();
@@ -102,8 +109,14 @@ function watch(target, label) {
     await ready('words.html?book=b1&lesson=1&idx=0');
     await app.reload();
     await app.waitForSelector('#mygo canvas');
-    const state = () => app.evaluate(() => JSON.parse(localStorage.getItem('yaka-study-v2')));
-    await app.waitForFunction(() => localStorage.getItem('yaka-study-v2'));
+    const state = () => record(app);
+    await poll(state);
+    check('旧进度迁入默认账号分桶', await app.evaluate(() => {
+      const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1') || 'null');
+      return !!idx && idx.activeId === 'default' && idx.profiles.length === 1 &&
+        !!localStorage.getItem('yaka-profile-default-study-v2') &&
+        !!localStorage.getItem('ru-zh-decks-v0.3');
+    }));
     await app.keyboard.press('Space');
     await app.keyboard.press('3');
     check('MyGo 离线评分与续学', await poll(async () => {
@@ -135,7 +148,7 @@ function watch(target, label) {
     await app.mouse.click(220, 594);
     check('短屏触控揭答与评分', await poll(async () => (await state()).progress['g:1:0']?.g === 3));
     await app.setViewportSize({width: 390, height: 844});
-    for (const route of ['plan','quiz','decks','import','search','sources','review','settings','download','changelog']) {
+    for (const route of ['plan','quiz','decks','import','search','sources','review','settings','profiles','download','changelog']) {
       await ready('#/' + route);
       check(route, app.url().endsWith('#/' + route));
     }
@@ -253,11 +266,11 @@ function watch(target, label) {
     await page.keyboard.press('Space');
     release();
     await page.waitForFunction(() => !document.querySelector('#first'));
-    const handed = await poll(() => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('yaka-study-v2')); return s?.last.Index === 3 && s; }));
-    check('首屏的评分和位置由程序接手', handed && Object.values(handed.progress).map(r => r.g).sort().join() === '1,3' &&
-      await page.evaluate(() => localStorage.getItem('yaka-early-v1') === null), JSON.stringify(handed && handed.progress));
+    const handed = await poll(async () => { const s = await record(page); return s?.last.Index === 3 && s; });
+    check('首屏的评分和位置由程序接手', handed && grades(handed) === '1,3' &&
+      await page.evaluate(() => !Object.keys(localStorage).some(k => k.includes('early'))), JSON.stringify(handed && handed.progress));
     await page.keyboard.press('2');
-    check('接手后继续评分', await poll(() => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('yaka-study-v2')).progress).map(r => r.g).sort().join() === '1,2,3')));
+    check('接手后继续评分', await poll(async () => grades(await record(page)) === '1,2,3'));
     await page.keyboard.press('ArrowRight');
     await page.waitForSelector('#mygo-access [aria-label="显示答案"]', { state: 'attached' });
     const spoken = () => page.evaluate(() => document.querySelector('#mygo-access').textContent);
@@ -266,6 +279,33 @@ function watch(target, label) {
     check('读屏软件能读到卡片并按下按钮', /[а-я]{3}/.test(before) && await poll(() => page.evaluate(() => !!document.querySelector('#mygo-access [aria-label="记得"]')), 3000), before.slice(0, 80));
     await page.goto(base + 'study');
     await page.waitForFunction(() => !document.querySelector('#first'));
+    // 换到另一个账号：首屏用它自己的进度，打的分也只记给它
+    let open;
+    const shut = new Promise(resolve => { open = resolve; });
+    await page.unroute('**/yaka.wasm*');
+    await page.route('**/yaka.wasm*', async route => { await shut; await route.continue(); });
+    await page.goto('about:blank');
+    await page.goto(base + 'favicon.svg');
+    await page.evaluate(() => {
+      const idx = JSON.parse(localStorage.getItem('yaka-profiles-v1'));
+      idx.profiles.push({ id: 'p-two', name: '小明' });
+      idx.activeId = 'p-two';
+      const mine = JSON.parse(localStorage.getItem('yaka-profile-default-study-v2'));
+      const path = '/book/3/phrases/1';
+      localStorage.setItem('yaka-profiles-v1', JSON.stringify(idx));
+      localStorage.setItem('yaka-profile-p-two-study-v2', JSON.stringify({ ...mine, progress: {}, last: { Path: path, Index: 5 }, positions: { [path]: { Path: path, Index: 5 } } }));
+      localStorage.setItem('yaka-profile-default-early-v1', JSON.stringify({ path, index: 7, shown: true, sheet: '', grades: [{ p: path, i: 7, g: 4 }] }));
+    });
+    await page.goto(base + 'study#/book/3/phrases/1');
+    await page.waitForSelector('#first .card');
+    check('首屏用当前账号的进度', (await page.innerText('#first .turn')).includes('6 / '), await page.innerText('#first .turn'));
+    await page.keyboard.press('Space');
+    await page.keyboard.press('2');
+    open();
+    await page.waitForFunction(() => !document.querySelector('#first'));
+    const two = await poll(async () => { const r = await record(page); return grades(r) && r; });
+    const one = await page.evaluate(() => JSON.parse(localStorage.getItem('yaka-profile-default-study-v2')));
+    check('首屏的评分只记给当前账号', grades(two) === '2' && two.last.Index === 5 && grades(one) === '1,2,3', grades(two) + ' | ' + grades(one));
     await fresh.close();
     const custom = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const own = await custom.newPage();

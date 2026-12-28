@@ -140,71 +140,10 @@ func (p previous) migrate(h *history) {
 }
 
 func (a *App) loadHistory() error {
-	raw, err := load(stateKey)
-	if err != nil {
-		return err
-	}
+	h, lib, raw, err := a.profileHistory(a.profiles.ActiveID)
 	a.saved = raw
-	var h history
-	if len(raw) > 0 {
-		if err = json.Unmarshal(raw, &h); err != nil {
-			return err
-		}
-		if h.Version != 2 || h.Format != "yaka-backup" {
-			return errors.New("unknown format")
-		}
-		if h.Prefs == nil {
-			h.Prefs = previousPrefs()
-		}
-	} else {
-		h.Prefs = previousPrefs()
-		var old previous
-		for key, target := range map[string]any{
-			progressKey:          &h.Progress,
-			positionKey:          &h.Last,
-			"yaka-decks-v0.3":    &old.Decks,
-			"yaka-deleted-v1":    &old.Deleted,
-			"yaka-progress-v0.2": &old.Progress,
-			"yaka-schedule-v0.3": &old.Schedule,
-			"yaka-plan-v1":       &old.Plan,
-		} {
-			if err := readJSON(key, target); err != nil {
-				switch key {
-				case positionKey:
-					h.Last = position{}
-				case "yaka-plan-v1":
-					old.Plan = plan{}
-				case "yaka-schedule-v0.3":
-					old.Schedule = nil
-				default:
-					return err
-				}
-			}
-		}
-		if len(old.Decks) == 0 {
-			var d study.Deck
-			if readJSON("yaka-beta-v0.1", &d) == nil && len(d.Cards) > 0 {
-				d.ID = "lesson4"
-				old.Decks = []study.Deck{d}
-			}
-		}
-		old.migrate(&h)
-		if mode, _ := load("yaka-open-mode-v1"); string(mode) == "book" {
-			b, _ := load("yaka-book-default-v1")
-			fmt.Sscanf(string(b), "b%d", &h.DefaultBook)
-		}
-	}
-	if h.Gaps == nil {
-		h.Gaps = previousGaps()
-	}
-	h.SeenVersion = a.seenVersion(h.SeenVersion, len(raw) > 0)
-	h.defaults()
-	lib, err := a.base.WithDecks(h.Decks, h.Deleted)
 	if err != nil {
 		return err
-	}
-	if len(raw) == 0 && lib.ByPath[h.Last.Path] == nil {
-		h.Last = previousPosition(lib)
 	}
 	a.history = h
 	a.library = lib
@@ -216,7 +155,8 @@ func (a *App) commit(h history) error {
 	if a.readOnly {
 		return errors.New("本机记录读取失败，已暂停写入")
 	}
-	current, err := load(stateKey)
+	key := profileStateKey(a.profiles.ActiveID)
+	current, err := load(key)
 	if err != nil {
 		return err
 	}
@@ -227,7 +167,7 @@ func (a *App) commit(h history) error {
 	if err != nil {
 		return err
 	}
-	if err = save(stateKey, b); err != nil {
+	if err = save(key, b); err != nil {
 		return err
 	}
 	a.history = h
