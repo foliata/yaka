@@ -2,6 +2,7 @@
 // (web/mygo/internal/text/pen_js.go). The build puts this behind wasm_exec.js.
 globalThis.yakaPen = go => {
   const canvas = document.createElement('canvas'), utf8 = new TextDecoder();
+  canvas.lang = 'zh-CN';
   const pen = canvas.getContext('2d', {willReadFrequently: true});
   const fonts = [null]; // {css, wide: the width of each cluster on its own}
   let now = 0, tight = 0;
@@ -11,6 +12,7 @@ globalThis.yakaPen = go => {
     // A canvas resized forgets its state.
     now = 0;
     pen.fontKerning = tight ? 'none' : 'normal';
+    pen.lang = 'zh-CN'; // or the browser may take Chinese characters from another region's font
   };
   size(128, 128);
   // Looks fonts up ahead of the answer that needs them, one each time the browser idles.

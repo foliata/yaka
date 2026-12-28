@@ -44,8 +44,8 @@ const yakaFirst = (() => {
     `<button data-module="${first}"${first.split('/')[3] === path.split('/')[3] ? ' aria-current="page"' : ''}>${name}</button>`).join('')}</nav>`;
   function card() {
     const {path, index, shown} = early, c = lesson.c[index], n = lesson.c.length, g = progress[c.id]?.g;
-    const say = c.f && (!c.w || shown) ? `<button class="say" aria-label="朗读">${ICON.sound}</button>` : '';
-    show('study', bar(back + '<button class="brand" data-go="/"><img src="icons/logo.webp" alt="">Yaka</button>', `<button class="title" data-sheet="选择课次"><span>${esc(innerWidth < 960 && c.t || lesson.t)}</span>${ICON.down}</button>`, tabs(path)) +
+    const say = c.f && (shown || !c.w && !c.id.startsWith('tr:')) ? `<button class="say" aria-label="朗读">${ICON.sound}</button>` : '';
+    show('study' + (prefs.hideLeft ? '' : ' left') + (prefs.hideRight ? '' : ' right'), bar(back + '<button class="brand" data-go="/"><img src="icons/logo.webp" alt="">Yaka</button>', `<button class="title" data-sheet="选择课次"><span>${esc(innerWidth < 960 && c.t || lesson.t)}</span>${ICON.down}</button>`, tabs(path)) +
       `<div class="stage"><main class="card"><div class="bar3" style="width:${100 * (index + 1) / n}%"></div><div class="ask"><div>${say}${shown && c.w ? c.b : c.f + (shown ? '<div class="gap"></div>' + c.b : '')}</div></div>` +
       `<div class="acts"><div class="turn"><button data-turn="-1" aria-label="上一页"${index ? '' : ' disabled'}>${ICON.back}</button><span>${index + 1} / ${n}</span><button data-turn="1" aria-label="下一页">${ICON.next}</button>${undone ? '<button class="undo" data-undo>撤销</button>' : ''}</div>` +
       (shown ? `<div class="rate">${['忘了', '模糊', '记得', '轻松'].map((t, i) => `<button data-rate="${i + 1}" aria-pressed="${g === i + 1}">${t}<kbd>${i + 1}</kbd></button>`).join('')}</div>` : '<button class="main" data-show>显示答案</button>') +

@@ -94,7 +94,10 @@ html,body,#mygo{height:100%;margin:0;background:var(--canvas);font-family:system
 #first.study .tabs{display:flex;margin-left:auto;padding:4px;border-radius:12px;background:var(--fill)}
 #first.study .tabs button{height:36px;padding:0 12px;font-size:14px;border-radius:8px;color:var(--muted);font-weight:500}
 #first.study .tabs [aria-current]{background:var(--surface);color:var(--accent)}
-#first .stage{padding:16px 40px}
+/* The card stands where the app puts it between its rails (App.rail). */
+#first .stage{--rail:calc(clamp(208px,20vw,280px) + 24px);--rest:max(24px,min(var(--rail),(min(100vw,1500px) - 892px)/2));width:100%;max-width:1500px;margin:0 auto;padding:16px calc(16px + var(--rest))}
+#first.left .stage{padding-left:calc(16px + var(--rail))}
+#first.right .stage{padding-right:calc(16px + var(--rail))}
 #first .card{max-width:860px;border-radius:20px}
 #first .rate kbd{display:inline}
 }
