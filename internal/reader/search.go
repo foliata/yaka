@@ -131,10 +131,7 @@ var pdfPath = regexp.MustCompile("^sources/[a-zA-Z0-9_-]+[.]pdf$")
 func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 	for i, source := range card.Sources {
 		key := c.Key(strconv.Itoa(i))
-		if title := strings.TrimSpace(source.Book + " " + source.Unit + " " + source.Number + " " + source.Title); title != "" {
-			if links && source.Number != "" {
-				title = "来源 · " + source.Number
-			}
+		if title := sourceHeading(source); title != "" && !(title == "教材 PDF" && pdfPath.MatchString(source.PDF)) {
 			ui.Text(key, title).FontSize(captionSize).TextColor(theme.Accent)
 		}
 		if source.Quote == "" && source.Text != "" {
@@ -189,12 +186,16 @@ func (a *App) sourceResult(c *ui.Context, h hit, card study.Card, q string) {
 			id := card.ID + strconv.Itoa(i)
 			full := a.passage(source.TextKey)
 			ui.Row(c.Key("place " + strconv.Itoa(i))).Wrap().GapX(16).AlignItems(ui.Center).Children(func() {
-				place := strings.Trim(source.Unit+" · "+source.Number, " ·")
+				place := sourceHeading(source)
 				if pdfPath.MatchString(source.PDF) {
-					if link(c, place+"，原书第 "+source.Page+" 页") {
+					label := place
+					if strings.TrimSpace(source.Page) != "" {
+						label += "，原书第 " + strings.TrimSpace(source.Page) + " 页"
+					}
+					if link(c, label) {
 						openPDF(source)
 					}
-				} else {
+				} else if place != "" {
 					ui.Text(c, place).FontSize(captionSize).TextColor(theme.TextMuted)
 				}
 				if full != "" {
