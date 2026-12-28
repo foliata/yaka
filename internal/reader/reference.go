@@ -36,6 +36,9 @@ func (a *App) reading(c *ui.Context, l *study.Lesson) {
 				a.speaker(c, item.Back, item.Audio)
 			}
 		})
+		if item.Back == "" {
+			a.absent(c, "本篇暂无正文")
+		}
 		for _, line := range strings.Split(item.Back, "\n") {
 			if strings.TrimSpace(line) != "" {
 				ui.Text(c, line).Font(russian).FontSize(20).LineHeight(1.75).Selectable()
@@ -158,7 +161,7 @@ func (a *App) referenceBody(c *ui.Context, l *study.Lesson, card study.Card, nam
 		}
 	case "变形":
 		if len(card.Forms) == 0 {
-			ui.Text(c, "本词没有变形表").TextColor(theme.TextMuted)
+			a.absent(c, "本词没有变形表")
 		}
 		for i, t := range card.Forms {
 			paradigm(c.Key(i), t, room)
@@ -168,7 +171,7 @@ func (a *App) referenceBody(c *ui.Context, l *study.Lesson, card study.Card, nam
 		}
 	case "例句":
 		if len(card.Examples) == 0 {
-			ui.Text(c, "本词暂无例句").TextColor(theme.TextMuted)
+			a.absent(c, "本词暂无例句")
 		}
 		for i, ex := range card.Examples {
 			ru, zh, _ := strings.Cut(ex, "\n")
@@ -186,7 +189,7 @@ func (a *App) referenceBody(c *ui.Context, l *study.Lesson, card study.Card, nam
 		}
 	case "搭配":
 		if len(card.Collocations) == 0 {
-			ui.Text(c, "本词暂无搭配").TextColor(theme.TextMuted)
+			a.absent(c, "本词暂无搭配")
 		}
 		for i, col := range card.Collocations {
 			ui.Column(c.Key(i)).Gap(4).Padding(0, 0, 8).Children(func() {

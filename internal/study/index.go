@@ -2,7 +2,6 @@ package study
 
 import (
 	"cmp"
-	"encoding/binary"
 	"errors"
 	"slices"
 	"strings"
@@ -90,23 +89,7 @@ func (lib *Library) step(budget time.Duration) bool {
 	return true
 }
 
-// Split cuts a packed course in two: what Load needs, and the dictionary, a fifth of the
-// whole, which a browser fetches afterwards and hands to Supply.
-func Split(raw []byte) (course, dict []byte) {
-	end := headerSize + int(binary.LittleEndian.Uint32(raw[headerSize-4:]))
-	return raw[:end:end], raw[end:]
-}
-
-// Supply hands over the dictionary of a course loaded without it. Until then words have
-// no entries, and only the same form counts as the same word.
-func (lib *Library) Supply(dict []byte) {
-	if lib.lazy.later.Load() {
-		lib.lazy.aux = dict
-		lib.lazy.later.Store(false)
-	}
-}
-
-// Whole reports whether the dictionary is here.
+// Whole reports whether all of the course is here (Supply).
 func (lib *Library) Whole() bool { return !lib.lazy.later.Load() }
 
 func (lib *Library) ensureDict() {

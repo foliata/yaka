@@ -89,8 +89,8 @@ func tidyUp() {
 	})
 }
 
-// fetchDict waits for the dictionary the launcher downloads behind the program.
-func fetchDict(use func([]byte)) {
+// fetchRest waits for the rest of the course, which the launcher downloads behind the program.
+func fetchRest(use func([]byte)) {
 	var done js.Func
 	done = js.FuncOf(func(_ js.Value, args []js.Value) any {
 		done.Release()
@@ -99,7 +99,7 @@ func fetchDict(use func([]byte)) {
 		go use(raw)
 		return nil
 	})
-	js.Global().Get("yakaDict").Call("then", done)
+	js.Global().Get("yakaRest").Call("then", done)
 }
 
 // primeText has the browser look up the fonts an answer is set in, which takes it a few

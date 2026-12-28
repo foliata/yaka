@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"io"
@@ -10,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/klauspost/compress/zstd"
+	"github.com/ulikunitz/xz/lzma"
 )
 
 // TestBuiltSite ports the dist/ deployment & version invariants from tests/check-site.js.
@@ -20,24 +21,23 @@ func TestBuiltSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	dist := filepath.Join(root, "dist")
-	packed, err := os.Open(filepath.Join(dist, "yaka.wasm.zst"))
+	packed, err := os.Open(filepath.Join(dist, "yaka.wasm.lzma"))
 	if err != nil {
 		t.Skip("dist/ not built yet; run `go run ./cmd/site` first")
 	}
 	defer packed.Close()
 
 	// 1. Valid WASM magic header (\0asm\x01\x00\x00\x00).
-	dec, err := zstd.NewReader(packed)
+	dec, err := lzma.NewReader(bufio.NewReader(packed))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer dec.Close()
 	wasm, err := io.ReadAll(dec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(wasm, []byte{0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00}) {
-		t.Fatal("dist/yaka.wasm.zst does not hold a WebAssembly binary")
+		t.Fatal("dist/yaka.wasm.lzma does not hold a WebAssembly binary")
 	}
 
 	// 2. All HTML bookmarks serve the identical MyGo launcher referencing yaka.wasm.
@@ -56,7 +56,7 @@ func TestBuiltSite(t *testing.T) {
 	}
 	// The page downloads the program and the dictionary once; the offline worker takes both
 	// from where the page left them. tests/browser-smoke.js watches the requests.
-	for _, file := range []string{"dict.yaka.zst", "program.js", "sw.js"} {
+	for _, file := range []string{"rest.yaka.lzma", "program.js", "sw.js"} {
 		if st, err := os.Stat(filepath.Join(dist, file)); err != nil || st.Size() == 0 {
 			t.Errorf("missing %s", file)
 		}

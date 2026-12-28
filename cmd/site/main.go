@@ -115,19 +115,22 @@ func build(alpha string, small bool) error {
 	if err != nil {
 		return err
 	}
-	// The dictionary follows once the program runs.
+	// Examples, passages and the dictionary follow once the program runs.
 	raw, err := os.ReadFile("data/library.yaka")
 	if err != nil {
 		return err
 	}
-	course, dict := study.Split(raw)
-	courseFile, dictFile := filepath.Join(work, "library.yaka"), filepath.Join(work, "dict.yaka")
-	for file, data := range map[string][]byte{courseFile: course, dictFile: dict} {
+	course, rest, err := study.Split(raw)
+	if err != nil {
+		return err
+	}
+	courseFile, restFile := filepath.Join(work, "library.yaka"), filepath.Join(work, "rest.yaka")
+	for file, data := range map[string][]byte{courseFile: course, restFile: rest} {
 		if err = os.WriteFile(file, data, 0644); err != nil {
 			return err
 		}
 	}
-	if err = pack(dictFile, filepath.Join(stage, "dict.yaka.zst"), small); err != nil {
+	if err = pack(restFile, filepath.Join(stage, "rest.yaka.lzma"), small); err != nil {
 		return err
 	}
 	overlay, err := overlayFile(work, map[string]string{"data/library.yaka": courseFile})
@@ -144,11 +147,11 @@ func build(alpha string, small bool) error {
 	if err = slim(program); err != nil {
 		log.Print("程序没有瘦身，会大一成左右：", err)
 	}
-	if err = pack(program, filepath.Join(stage, "yaka.wasm.zst"), small); err != nil {
+	if err = pack(program, filepath.Join(stage, "yaka.wasm.lzma"), small); err != nil {
 		return err
 	}
 	var unpack []byte
-	for _, file := range []string{"web/zstd/fzstd.js", "web/program.js"} {
+	for _, file := range []string{"web/lzma.js", "web/program.js"} {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -170,7 +173,7 @@ func build(alpha string, small bool) error {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{program, dictFile, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{program, restFile, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -183,7 +186,7 @@ func build(alpha string, small bool) error {
 	if err != nil {
 		return err
 	}
-	packed, err := os.Stat(filepath.Join(stage, "yaka.wasm.zst"))
+	packed, err := os.Stat(filepath.Join(stage, "yaka.wasm.lzma"))
 	if err != nil {
 		return err
 	}

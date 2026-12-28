@@ -262,7 +262,12 @@ func packRawBlock(sp *strPool, from int, body []byte) []byte {
 //     first search, saving >1.5 MB from the WASM download.
 func (lib *Library) EncodeBinary() ([]byte, error) {
 	lib.ensureDict()
+	core, sp := lib.encodeCourse()
+	return append(core, lib.encodeDict(sp)...), nil
+}
 
+// encodeCourse returns the course with its header, and the strings it holds.
+func (lib *Library) encodeCourse() ([]byte, *strPool) {
 	// --- Block 0: Core ---
 	coreSP := newStrPool()
 	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP, next: 1}
@@ -406,7 +411,14 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 		core.strs(v.Items)
 	}
 	coreBytes := packRawBlock(coreSP, 0, core.buf)
+	out := make([]byte, 0, headerSize+len(coreBytes))
+	out = append(out, binaryMagic...)
+	out = append(out, binaryVersion)
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(coreBytes)))
+	return append(out, coreBytes...), coreSP
+}
 
+func (lib *Library) encodeDict(coreSP *strPool) []byte {
 	// --- Block 1: Aux (SearchText + Maps only; index built lazily on first search) ---
 	// It goes on with the string table of the course, whose words it repeats.
 	shared := len(coreSP.list)
@@ -497,15 +509,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(g.Zh)
 		}
 	}
-	auxBytes := packRawBlock(coreSP, shared, aux.buf)
-
-	out := make([]byte, 0, len(binaryMagic)+1+4+len(coreBytes)+len(auxBytes))
-	out = append(out, binaryMagic...)
-	out = append(out, binaryVersion)
-	out = binary.LittleEndian.AppendUint32(out, uint32(len(coreBytes)))
-	out = append(out, coreBytes...)
-	out = append(out, auxBytes...)
-	return out, nil
+	return packRawBlock(coreSP, shared, aux.buf)
 }
 
 func sortedMapKeys[V any](m map[string]V) []string {

@@ -63,7 +63,7 @@ Yaka 使用 Go 1.27.3+ 和 [MyGo](https://github.com/egoist/mygo) 0.11.1。macOS
 go run .
 ~~~
 
-网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。构建网页时装有 `zstd` 命令，程序包会再小一成左右。除浏览器冒烟测试需要 Node.js 20+ 外，构建、同步和发布工具都由 Go 实现（`go run ./cmd/yaka`）。
+网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。构建网页时装有 `xz` 命令，程序包会更小。除浏览器冒烟测试需要 Node.js 20+ 外，构建、同步和发布工具都由 Go 实现（`go run ./cmd/yaka`）。
 
 `main` 分支只接受 Pull Request：先在分支上提交、开 PR，再合并；不能直接推送、force push 或删除。提交前在本地运行 `npm run check`。发版见[下文](#发版)。
 

@@ -3,6 +3,7 @@ package reader
 import (
 	"fmt"
 	"html"
+	"log"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,8 +40,11 @@ func (a *App) Settle() {
 		library.WarmDict()
 	})
 	if !library.Whole() {
-		fetchDict(func(raw []byte) {
-			library.Supply(raw)
+		fetchRest(func(raw []byte) {
+			if err := library.Supply(raw); err != nil {
+				log.Print(err)
+				return
+			}
 			library.WarmDict()
 			a.Window.Update(func() {
 				// Edited decks took what they could from the course before.
@@ -50,6 +54,14 @@ func (a *App) Settle() {
 			})
 		})
 	}
+}
+
+// absent says that there is nothing, or that it has yet to arrive (study.Split).
+func (a *App) absent(c *ui.Context, text string) {
+	if !a.library.Whole() {
+		text = "还在下载，稍等就会出现。"
+	}
+	ui.Text(c, text).TextColor(theme.TextMuted)
 }
 
 // warm builds the search index ahead of the first query.

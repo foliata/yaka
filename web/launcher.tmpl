@@ -54,8 +54,8 @@ window.yakaPrint = html => {
   frame.onload = () => { frame.contentWindow.onafterprint = () => frame.remove(); frame.contentWindow.print(); };
   document.body.append(frame);
 };
-let saved, dict;
-window.yakaDict = new Promise(done => { dict = done; });
+let saved, rest;
+window.yakaRest = new Promise(done => { rest = done; });
 const kept = new Promise(done => { saved = done; });
 (async () => {
   const loading = document.getElementById('loading'), pill = document.getElementById('wait');
@@ -94,7 +94,7 @@ const kept = new Promise(done => { saved = done; });
         if (data.program) done(data.program);
         if (data.error) fail(new Error(data.error));
         if (data.have) { have = data.have; moved = performance.now(); }
-        if (data.dict) dict(new Uint8Array(data.dict));
+        if (data.rest) rest(new Uint8Array(data.rest));
         if (data.saved) { worker.terminate(); saved(); }
       };
       worker.postMessage({rev: '{{.Rev}}', size});

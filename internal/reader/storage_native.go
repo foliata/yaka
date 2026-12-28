@@ -50,8 +50,8 @@ func (a *App) primeText() {}
 // tidyUp has nothing to do: the desktop apps collect on other cores.
 func tidyUp() {}
 
-// fetchDict has nothing to fetch: the desktop apps carry the whole course.
-func fetchDict(func([]byte)) {}
+// fetchRest has nothing to fetch: the desktop apps carry the whole course.
+func fetchRest(func([]byte)) {}
 
 func (a *App) registerFont() error {
 	font, err := fs.ReadFile(a.assets, "data/fonts/literata-cyrillic.ttf")

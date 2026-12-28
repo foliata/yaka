@@ -181,6 +181,9 @@ func (a *App) download(c *ui.Context) {
 
 func (a *App) changelog(c *ui.Context) {
 	a.header(c, "更新记录")
+	if len(a.library.Versions) == 0 {
+		a.absent(c, "暂无更新记录")
+	}
 	ui.List(c, nil, len(a.library.Versions), func(i int) {
 		v := a.library.Versions[i]
 		ui.Column(c).Gap(12).Padding(gutter).Children(func() {

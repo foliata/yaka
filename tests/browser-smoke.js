@@ -30,8 +30,8 @@ function serve(asked = [], feed) {
         const headers = { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Content-Length': stat.size - from };
         if (from) headers['Content-Range'] = `bytes ${from}-${stat.size - 1}/${stat.size}`;
         res.writeHead(from ? 206 : 200, headers);
-        if (rel.endsWith('.zst')) asked.push(rel.slice(1) + ':' + from);
-        if (feed && rel === '/yaka.wasm.zst' && feed(res, file, asked)) return;
+        if (rel.endsWith('.lzma')) asked.push(rel.slice(1) + ':' + from);
+        if (feed && rel === '/yaka.wasm.lzma' && feed(res, file, asked)) return;
         fs.createReadStream(file, { start: from }).pipe(res);
       });
     });
@@ -300,7 +300,7 @@ function watch(target, label) {
     check('断开后接着下载', resumed >= 1 << 18, slowly.join(' '));
     check('等程序时点的「更多」接手后打开', await poll(() => tab.evaluate(() => !!document.querySelector('#mygo-access [aria-label="关闭"]')), 5000));
     await poll(() => tab.evaluate(() => navigator.serviceWorker.controller), 10000);
-    check('程序和词典各只下载一次', slowly.filter(x => x.startsWith('dict')).length === 1 && slowly.filter(x => x.startsWith('yaka')).length === 2, slowly.join(' '));
+    check('程序和其余内容各只下载一次', slowly.filter(x => x.startsWith('rest')).length === 1 && slowly.filter(x => x.startsWith('yaka')).length === 2, slowly.join(' '));
     await tab.goto(there.replace('index.html?deck=lesson1', 'study#/search'));
     await tab.waitForFunction(() => !document.querySelector('#loading') && !document.querySelector('#first'));
     await tab.mouse.click(190, 82);

@@ -1,12 +1,12 @@
-// The program and the dictionary travel as zstd, a quarter smaller than the gzip the host
+// The program and the rest of the course travel as LZMA, a third smaller than the gzip the host
 // would make of them. They unpack while they arrive, so the browser compiles the program
 // on the way. The page runs this in a worker, so that the first screen stays quick; the
-// offline worker shares it. The build puts the decoder in front (web/zstd/fzstd.js).
+// offline worker shares it. The build puts the decoder in front (web/lzma.js).
 self.yakaCache = rev => 'yaka-mygo-' + (self.registration?.scope || new URL('./', location.href).href) + '-' + rev;
 // Some learners need minutes for the download. What has come is kept in parts, and a
 // connection that breaks, or a page opened again, goes on from there.
 self.yakaFile = async (name, rev, {size = 0, tell = () => {}, tries = 6} = {}) => {
-  const plain = `${name}?v=${rev}`, packed = `${name}.zst?v=${rev}`, place = n => `${packed}&part=${n}`;
+  const plain = `${name}?v=${rev}`, packed = `${name}.lzma?v=${rev}`, place = n => `${packed}&part=${n}`;
   const cache = self.caches && await caches.open(yakaCache(rev)).catch(() => null);
   const kept = await cache?.match(plain);
   if (kept) return kept;
@@ -55,13 +55,13 @@ self.yakaFile = async (name, rev, {size = 0, tell = () => {}, tries = 6} = {}) =
   }
   const source = bytes();
   let out, sent;
-  const unpack = new fzstd.Decompress(chunk => { if (chunk.length) { sent = true; out.enqueue(chunk.slice()); } });
+  const unpack = new Unlzma(chunk => { sent = true; out.enqueue(chunk); });
   const body = new ReadableStream({
     start(controller) { out = controller; },
     async pull(controller) {
       for (sent = false; !sent;) {
         const {done, value} = await source.next();
-        if (done) return controller.close();
+        if (done) { unpack.finish(); return controller.close(); }
         unpack.push(value);
       }
     },
@@ -75,7 +75,7 @@ yakaFile.saving = [];
 // Damaged parts would spoil every later visit.
 yakaFile.forget = async (name, rev) => {
   const cache = self.caches && await caches.open(yakaCache(rev)).catch(() => null);
-  for (const {url} of await cache?.keys() || []) if (url.includes(`${name}.zst?v=${rev}&part=`)) await cache.delete(url);
+  for (const {url} of await cache?.keys() || []) if (url.includes(`${name}.lzma?v=${rev}&part=`)) await cache.delete(url);
 };
 self.yakaCompile = async (rev, how) => {
   try {
@@ -93,8 +93,8 @@ if (self.DedicatedWorkerGlobalScope) self.onmessage = async ({data: {rev, size}}
   try { postMessage({program: await yakaCompile(rev, {size, tell})}); }
   catch (error) { return postMessage({error: String(error)}); }
   try {
-    const dict = await (await yakaFile('dict.yaka', rev, {tries: Infinity})).arrayBuffer();
-    postMessage({dict}, [dict]);
+    const rest = await (await yakaFile('rest.yaka', rev, {tries: Infinity})).arrayBuffer();
+    postMessage({rest}, [rest]);
   } catch (error) { console.warn(error); }
   await Promise.all(yakaFile.saving);
   postMessage({saved: true});
