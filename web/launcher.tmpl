@@ -77,31 +77,43 @@ const kept = new Promise(done => { saved = done; });
     if (have >= size * .99) say('正在启动…', '');
     else say(slow ? '网络较慢，仍在下载课本…' : '正在下载课本…', `${megabytes(have)} / ${megabytes(size)} MB`, slow);
   }, 300);
+  // The small files are as patient as the program (yakaFile): a connection that drops while
+  // the page opens must not leave the learner waiting.
+  const patient = async start => {
+    for (let n = 1;; n++) {
+      try { return await start(); } catch (error) {
+        if (n >= 6 || error.last) throw error;
+        await new Promise(next => setTimeout(next, 500 * 2 ** n));
+      }
+    }
+  };
   try {
-    const worker = new Worker('program.js?v={{.Rev}}');
-    // Private windows in Safari drop a cache nobody holds, and the worker leaves early.
-    if (offline) caches.open('yaka-mygo-' + new URL('./', location.href).href + '-{{.Rev}}').then(cache => { window.yakaHeld = cache; }).catch(() => {});
     // A slow connection carries the first card before the program behind it.
-    if (!known) await Promise.race([yakaFirst.painted, new Promise(done => setTimeout(done, 3000))]);
-    const runtime = new Promise((done, fail) => {
-      const script = document.createElement('script');
-      script.src = 'wasm_exec.js?v={{.Rev}}';
-      script.onload = done;
-      script.onerror = () => fail(new Error('wasm_exec.js'));
-      document.head.append(script);
-    });
-    const compiled = new Promise((done, fail) => {
-      worker.onerror = () => fail(new Error('program.js'));
+    const turn = known ? null : Promise.race([yakaFirst.painted, new Promise(done => setTimeout(done, 3000))]);
+    const compiled = patient(() => new Promise((done, fail) => {
+      const worker = new Worker('program.js?v={{.Rev}}');
+      let given = false;
+      worker.onerror = () => { if (!given) worker.terminate(); fail(new Error('program.js')); };
       worker.onmessage = ({data}) => {
-        if (data.program) done(data.program);
-        if (data.error) fail(new Error(data.error));
+        if (data.program) { given = true; done(data.program); }
+        if (data.error) fail(Object.assign(new Error(data.error), {last: true})); // it has tried enough
         if (data.have) { have = data.have; moved = performance.now(); }
         if (data.rest) rest(new Uint8Array(data.rest));
         if (data.saved) { worker.terminate(); saved(); }
       };
-      worker.postMessage({rev: '{{.Rev}}', size});
-    });
+      Promise.resolve(turn).then(() => worker.postMessage({rev: '{{.Rev}}', size}));
+    }));
     compiled.catch(() => {});
+    // Private windows in Safari drop a cache nobody holds, and the worker leaves early.
+    if (offline) caches.open('yaka-mygo-' + new URL('./', location.href).href + '-{{.Rev}}').then(cache => { window.yakaHeld = cache; }).catch(() => {});
+    await turn;
+    const runtime = patient(() => new Promise((done, fail) => {
+      const script = document.createElement('script');
+      script.src = 'wasm_exec.js?v={{.Rev}}';
+      script.onload = done;
+      script.onerror = () => { script.remove(); fail(new Error('wasm_exec.js')); };
+      document.head.append(script);
+    }));
     await runtime;
     await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
     const go = new Go();

@@ -315,6 +315,16 @@ function watch(target, label) {
     await own.waitForSelector('#loading');
     check('改过学习方式时等程序打开，不显示错的卡面', !await own.isVisible('#first'));
     await custom.close();
+    // 页面刚打开就断线：两个小的启动文件自己重试，不用手动刷新
+    const flaky = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const lost = [];
+    for (const name of ['program.js', 'wasm_exec.js']) {
+      await flaky.route('**/' + name + '*', route => lost.includes(name) ? route.continue() : (lost.push(name), route.abort()));
+    }
+    const shaky = await flaky.newPage();
+    await shaky.goto(base + 'index.html?deck=lesson1');
+    check('启动文件下载失败会自己重试', await poll(() => shaky.evaluate(() => !document.querySelector('#first') && !!document.querySelector('#mygo canvas')), 15000) && lost.length === 2, lost.join(' '));
+    await flaky.close();
     // 网慢时看得到进度；下到一半关掉，再打开接着下，不从头来
     const slowly = [];
     const slow = await serve(slowly, (res, file, log) => {
