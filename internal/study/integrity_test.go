@@ -157,8 +157,19 @@ func TestLibraryIntegrity(t *testing.T) {
 			t.Errorf("%s should be empty (teacher PPT not provided)", path)
 		}
 	}
-	if textCount != [3]int{31, 123, 36} {
-		t.Errorf("text counts = %v, want [31 123 36]", textCount)
+	for _, l := range lib.Lessons {
+		seen := map[string]bool{}
+		for _, c := range l.Cards {
+			// The number is what tells a lesson's dialogues apart.
+			name, _, _ := strings.Cut(c.Front, " · ")
+			if l.Module == "texts" && strings.HasPrefix(name, "Диалог") && seen[name] {
+				t.Errorf("%s has two texts called %s", l.Path, name)
+			}
+			seen[name] = true
+		}
+	}
+	if textCount != [3]int{31, 170, 36} {
+		t.Errorf("text counts = %v, want [31 170 36]", textCount)
 	}
 	if transCount != 283 {
 		t.Errorf("translation count = %d, want 283", transCount)

@@ -381,6 +381,14 @@ func loadPassages(files fs.FS, book int, prefix string, add addCard) error {
 	} else if err := read(files, fmt.Sprintf("texts-b%d-data", book), "RU_ZH_TEXTS_"+prefix+"SECTIONS", &texts); err != nil {
 		return err
 	}
+	// Korpus titles a lesson's own dialogues Урок 1 · Диалог 2. What else it files as a
+	// dialogue there are set phrases and exercises, which go by their title alone.
+	numbered := map[int]bool{}
+	for _, p := range texts {
+		if strings.HasPrefix(p.Title, "Урок ") && strings.Contains(p.Title, " · Диалог") {
+			numbered[p.Lesson] = true
+		}
+	}
 	for _, p := range texts {
 		if p.Text == "" {
 			return fmt.Errorf("empty passage: %s", p.ID)
@@ -390,6 +398,9 @@ func loadPassages(files fs.FS, book int, prefix string, add addCard) error {
 			_, title, _ = strings.Cut(title, " · ")
 		}
 		label := strings.NewReplacer("课文", "Текст", "对话", "Диалог").Replace(p.Number)
+		if title != "" && numbered[p.Lesson] && strings.HasPrefix(label, "Диалог") {
+			label = ""
+		}
 		if title == "" {
 			title = label
 		} else if !strings.HasPrefix(title, "Диалог") && !strings.HasPrefix(title, "Текст") && label != "" {
