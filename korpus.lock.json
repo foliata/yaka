@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/foliata/korpus",
-  "revision": "c20973a36cd163b75d07069b6d2cb354ead00309",
+  "revision": "99de0af6b2b7f803bd1f8569d72fe5f8299cea25",
   "exporter": "go -C rulint run ./cmd/rulint export-ru-zh-cards",
   "output": "data",
   "ownedByRuZhCards": [
     "data/versions.json",
     "data/deploy.json"
   ],
-  "searchRevision": "c20973a36cd163b75d07069b6d2cb354ead00309",
+  "searchRevision": "99de0af6b2b7f803bd1f8569d72fe5f8299cea25",
   "inventory": {
     "lessonCards": {
       "b1lesson1.js": 14,
@@ -51,6 +51,6 @@
       "lesson8.js": 43,
       "lesson9.js": 26
     },
-    "phraseSourceKeys": 608
+    "phraseSourceKeys": 462
   }
 }
