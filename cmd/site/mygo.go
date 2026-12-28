@@ -16,7 +16,15 @@ var mygoEdits = []struct{ file, old, new string }{
 	{"ui/gif.go", "package ui\n", "//go:build !js\n\npackage ui\n"},
 	// Asking after errors each frame has the page wait for the graphics process.
 	{"internal/gpu/gl/gl.go", "\tif e := glGetError(); e != glNoError {\n\t\treturn fmt.Errorf(\"gl: drawing failed", "\tif e := uint32(glNoError); e != glNoError {\n\t\treturn fmt.Errorf(\"gl: drawing failed"},
-	// Screen readers (web/mygo/access_js.go).
+	// Text goes to the browser a word at a time (web/mygo/internal/text/pen_js.go).
+	{"internal/text/canvas_js.go", "\tcss    fontCSS\n\tglyphs *glyphTexts\n", "\tcss    fontCSS\n\tglyphs *glyphTexts\n\tpen    int32\n\than    float32\n"},
+	{"internal/text/canvas_js.go", "&canvasFont{fc, e.glyphs}", "&canvasFont{css: fc, glyphs: e.glyphs}"},
+	{"internal/text/canvas_js.go", "func (e *canvasEngine) pens(*Font, []rune, []int, bool) []float32 { return nil }\n", ""},
+	{"internal/text/canvas_js.go", "func (e *canvasEngine) glyph(", "func (e *canvasEngine) glyphInSteps("},
+	// A phone fills the small atlas with every other card, and each time draws the frame
+	// twice and its letters anew.
+	{"internal/text/layout.go", "return scene.NewAtlas(1, 256, 256), scene.NewAtlas(4, 1, 1)", "return scene.NewAtlas(1, 1024, 1024), scene.NewAtlas(4, 1, 1)"},
+	// Screen readers (web/mygo/internal/web/access_js.go).
 	{"internal/web/surface.go", "func (s *surface) UpdateAccessibility(*platform.AccessTree)  {}\n", ""},
 	{"internal/web/surface.go", "\ts.listen()\n\treturn s, nil\n", "\ts.listen()\n\ttime.AfterFunc(accessDelay, func() { w.b.sync(s.startAccess) })\n\treturn s, nil\n"},
 	{"internal/web/surface.go", "\t\"syscall/js\"\n", "\t\"syscall/js\"\n\t\"time\"\n"},
@@ -51,18 +59,8 @@ func patchedMyGo(dir string) (modfile string, err error) {
 			return "", err
 		}
 	}
-	files, err := filepath.Glob("web/mygo/*.go")
-	if err != nil {
+	if err = os.CopyFS(copyDir, os.DirFS("web/mygo")); err != nil {
 		return "", err
-	}
-	for _, file := range files {
-		b, err := os.ReadFile(file)
-		if err != nil {
-			return "", err
-		}
-		if err = os.WriteFile(filepath.Join(copyDir, "internal/web", filepath.Base(file)), b, 0644); err != nil {
-			return "", err
-		}
 	}
 	for _, name := range []string{"go.mod", "go.sum"} {
 		b, err := os.ReadFile(name)

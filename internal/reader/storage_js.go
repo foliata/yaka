@@ -62,6 +62,19 @@ func keepFirst(path string) {
 // The launcher has loaded the font before the program starts, for the first screen.
 func (a *App) registerFont() error { return nil }
 
+// primeText has the browser look up the fonts an answer is set in, which takes it a few
+// milliseconds each the first time. Each stays in memory, so only a lesson asks for them.
+func (a *App) primeText() {
+	if a.lesson(a.router.Path()) == nil {
+		return
+	}
+	var fonts []any
+	for _, f := range [...][2]int{{400, mutedSize}, {500, mutedSize}, {600, 13}, {700, mutedSize}} {
+		fonts = append(fonts, fmt.Sprintf("%d %dpx ", f[0], f[1]))
+	}
+	js.Global().Get("yakaPrime").Invoke(fonts)
+}
+
 var picturesAsked = map[**ui.Bitmap]string{}
 
 // picture has the browser decode one of the app's pictures, once. The launcher keeps

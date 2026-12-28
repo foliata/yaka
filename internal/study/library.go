@@ -103,11 +103,14 @@ func read(files fs.FS, name, key string, dst any) error {
 	return nil
 }
 
+// Load reads the packed course. The program has no other reader in it, which would
+// only add to the download.
 func Load(files fs.FS) (*Library, error) {
-	if raw, err := fs.ReadFile(files, "library.yaka"); err == nil {
-		return DecodeBinary(raw)
+	raw, err := fs.ReadFile(files, "library.yaka")
+	if err != nil {
+		return nil, err
 	}
-	return LoadLegacyJS(files)
+	return DecodeBinary(raw)
 }
 
 // LoadLegacyJS reads the legacy window.NAME = JSON exports (used by cmd/yaka

@@ -26,6 +26,7 @@ func main() {
 		}
 		app.Film = film
 		app.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Yaka", Width: 980, Height: 760, Content: ui.View(app.View)})
+		app.Settle()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

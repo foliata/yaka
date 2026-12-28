@@ -103,6 +103,7 @@ func TestScopeSearchAndJump(t *testing.T) {
 	view.Key(0, ui.KeyEnter)
 	want(t, view, pos(12, l))
 	click("更多")
+	a.seed = 1 // some seeds put this card last, where no page turns
 	click("随机")
 	click("关闭")
 	first := slices.Clone(a.order(l))

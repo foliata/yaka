@@ -13,11 +13,12 @@ import (
 )
 
 // lazy holds what the first screen does not need. The dictionary (usage, lemmas,
-// sources, glosses) decodes in one go when a word is looked up. The search index
-// costs far more, so Warm builds it in slices while the reader sits idle.
+// sources, glosses) and the search index are read in slices while the reader sits
+// idle, or in one go when they are wanted before that.
 type lazy struct {
 	aux   []byte
 	dict  sync.Once
+	hurry atomic.Bool       // someone waits for the dictionary
 	extra map[string]string // search terms of a passage beyond its own text
 	mu    sync.Mutex
 	build *indexer
@@ -33,6 +34,9 @@ type searchIndex struct {
 	sentences map[string][]Sentence
 }
 
+// slice is how long background work holds the page at a time.
+const slice = 4 * time.Millisecond
+
 // EnsureIndex finishes the dictionary and the search index now.
 func (lib *Library) EnsureIndex() {
 	for !lib.step(time.Hour) {
@@ -42,10 +46,16 @@ func (lib *Library) EnsureIndex() {
 // Ready reports whether Search can answer without building anything first.
 func (lib *Library) Ready() bool { return lib.lazy.ready.Load() != nil }
 
-// Warm builds the search index in slices of a few milliseconds and rests between
+// WarmDict reads the dictionary in slices of a few milliseconds and rests between
 // them, so that the page keeps answering. Run it on its own goroutine.
+func (lib *Library) WarmDict() {
+	lib.lazy.dict.Do(lib.readDict)
+}
+
+// Warm goes on to build the search index the same way.
 func (lib *Library) Warm() {
-	for !lib.step(4 * time.Millisecond) {
+	lib.WarmDict()
+	for !lib.step(slice) {
 		time.Sleep(time.Millisecond)
 	}
 }
@@ -76,16 +86,19 @@ func (lib *Library) step(budget time.Duration) bool {
 }
 
 func (lib *Library) ensureDict() {
-	lib.lazy.dict.Do(func() {
-		if len(lib.lazy.aux) == 0 {
-			return
-		}
-		if err := lib.decodeDict(lib.lazy.aux, lib.lazy.strs); err != nil {
-			// A damaged dictionary leaves the course readable without lookups.
-			lib.Sources, lib.Usage, lib.Lemmas, lib.Glosses, lib.lazy.extra = nil, nil, nil, nil, nil
-		}
-		lib.lazy.aux, lib.lazy.strs = nil, nil
-	})
+	lib.lazy.hurry.Store(true)
+	lib.lazy.dict.Do(lib.readDict)
+}
+
+func (lib *Library) readDict() {
+	if len(lib.lazy.aux) == 0 {
+		return
+	}
+	if err := lib.decodeDict(lib.lazy.aux, lib.lazy.strs); err != nil {
+		// A damaged dictionary leaves the course readable without lookups.
+		lib.Sources, lib.Usage, lib.Lemmas, lib.Glosses, lib.lazy.extra = nil, nil, nil, nil, nil
+	}
+	lib.lazy.aux, lib.lazy.strs = nil, nil
 }
 
 func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
@@ -108,6 +121,13 @@ func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
 		}
 		return n
 	}
+	start, entries := time.Now(), 0
+	rest := func() {
+		if entries++; entries%32 == 0 && !lib.lazy.hurry.Load() && time.Since(start) >= slice {
+			time.Sleep(time.Millisecond)
+			start = time.Now()
+		}
+	}
 	r.strArena = make([]string, count(1))
 	r.srcArena = make([]Source, count(8))
 	usage := make([]Usage, count(4))
@@ -125,12 +145,14 @@ func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
 	n = count(2)
 	lib.Sources = make(map[string][]Source, n)
 	for range n {
+		rest()
 		k := r.str()
 		lib.Sources[k] = r.sourcesSlice()
 	}
 	n = count(2)
 	lib.Usage = make(map[string][]Usage, n)
 	for range n {
+		rest()
 		k := r.str()
 		m := int(r.uvarint())
 		list := usage[:m:m]
@@ -143,12 +165,14 @@ func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
 	n = count(2)
 	lib.Lemmas = make(map[string][]string, n)
 	for range n {
+		rest()
 		k := r.str()
 		lib.Lemmas[k] = r.strsSlice()
 	}
 	n = count(2)
 	lib.Glosses = make(map[string][]Gloss, n)
 	for range n {
+		rest()
 		k := r.str()
 		m := int(r.uvarint())
 		list := glosses[:m:m]

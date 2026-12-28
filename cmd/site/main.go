@@ -100,6 +100,9 @@ func build(alpha string, small bool) error {
 	if err = cmd.Run(); err != nil {
 		return err
 	}
+	if err = slim(program); err != nil {
+		log.Print("程序没有瘦身，会大一成左右：", err)
+	}
 	if err = pack(program, filepath.Join(stage, "yaka.wasm.zst"), small); err != nil {
 		return err
 	}
@@ -118,7 +121,11 @@ func build(alpha string, small bool) error {
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(filepath.Join(stage, "wasm_exec.js"), loader, 0644); err != nil {
+	pen, err := os.ReadFile("web/pen.js")
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(filepath.Join(stage, "wasm_exec.js"), append(append(loader, '\n'), pen...), 0644); err != nil {
 		return err
 	}
 	hash := sha256.New()

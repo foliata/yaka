@@ -45,6 +45,8 @@ func save(key string, data []byte) error {
 
 func keepFirst(string) {}
 
+func (a *App) primeText() {}
+
 func (a *App) registerFont() error {
 	font, err := fs.ReadFile(a.assets, "data/fonts/literata-cyrillic.ttf")
 	if err != nil {

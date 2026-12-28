@@ -31,6 +31,15 @@ type searchState struct {
 // that laying them out never holds a letter back.
 const typingRest = 90 * time.Millisecond
 
+// Settle readies what the first answer shows, once the opening page has come to rest.
+func (a *App) Settle() {
+	library := a.base
+	time.AfterFunc(300*time.Millisecond, func() {
+		a.Window.Update(a.primeText)
+		library.WarmDict()
+	})
+}
+
 // warm builds the search index ahead of the first query.
 func (a *App) warm() {
 	if a.warmed != a.library {

@@ -58,6 +58,7 @@ const kept = new Promise(done => { saved = done; });
 (async () => {
   const loading = document.getElementById('loading');
   try {
+    const worker = new Worker('program.js?v={{.Rev}}');
     // A slow connection carries the first card before the program behind it.
     if (!known) await Promise.race([yakaFirst.painted, new Promise(done => setTimeout(done, 3000))]);
     const runtime = new Promise((done, fail) => {
@@ -68,7 +69,6 @@ const kept = new Promise(done => { saved = done; });
       document.head.append(script);
     });
     const compiled = new Promise((done, fail) => {
-      const worker = new Worker('program.js?v={{.Rev}}');
       worker.onerror = () => fail(new Error('program.js'));
       worker.onmessage = ({data}) => {
         if (data.program) done(data.program);
@@ -81,6 +81,7 @@ const kept = new Promise(done => { saved = done; });
     await runtime;
     await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
     const go = new Go();
+    go.importObject.yaka = yakaPen(go);
     const instance = await WebAssembly.instantiate(await compiled, go.importObject);
     // Let the tap just made show before the program takes the page over.
     await new Promise(done => document.hidden ? done() : requestAnimationFrame(() => setTimeout(done)));
