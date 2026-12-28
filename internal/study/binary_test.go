@@ -3,6 +3,7 @@ package study
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,18 @@ func TestBinaryRoundTripAndSearchParity(t *testing.T) {
 	}
 	if got := decoded.Usage["называемый"]; len(got) == 0 || got[0].Pos != "PRTF" {
 		t.Fatalf("participle usage lost in binary: %+v", got)
+	}
+	for form, wantGov := range map[string]string{"посоветовать": "кому что"} {
+		got := decoded.Usage[form]
+		if len(got) == 0 || got[0].Gov != wantGov {
+			t.Fatalf("usage government for %s lost in binary: %+v", form, got)
+		}
+	}
+	if got := decoded.Usage["называемый"]; len(got) == 0 || !strings.HasPrefix(got[0].Gov, "кого-что") {
+		t.Fatalf("participle government lost in binary: %+v", got)
+	}
+	if got := decoded.Usage["блюдо"]; len(got) > 0 && got[0].Gov != "" {
+		t.Fatalf("noun should not expose government: %+v", got)
 	}
 
 	// Verify 100% exact search parity between inverted index and linear scan across Russian, Chinese, lemma-inflected, and single-char queries.

@@ -142,6 +142,85 @@ func TestBuildUsageFormsJS(t *testing.T) {
 	}
 }
 
+func TestBuildUsageFormsJSGovernment(t *testing.T) {
+	root := t.TempDir()
+	korpusDir := filepath.Join(root, "korpus")
+	stageDir := filepath.Join(root, "stage")
+	for _, d := range []string{
+		filepath.Join(korpusDir, "content", "lexicon"),
+		filepath.Join(korpusDir, "content", "shared"),
+		filepath.Join(korpusDir, "rulint"),
+		stageDir,
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lex := strings.Join([]string{
+		`{"id":"посоветовать.VERB","ru":"посове́товать","pos":"VERB","aspect":"pf","partner":"сове́товать","senses":[{"zh":"建议"}]}`,
+		`{"id":"советовать.VERB","ru":"сове́товать","pos":"VERB","aspect":"ipf","partner":"посове́товать","senses":[{"zh":"建议"}]}`,
+		`{"id":"рекомендовать.VERB","ru":"рекомендова́ть","pos":"VERB","aspect":"pf","gov":["кого́-что"],"senses":[{"zh":"推荐"}]}`,
+		`{"id":"блюдо.NOUN","ru":"блю́до","pos":"NOUN","gov":["у кого"],"senses":[{"zh":"菜肴"}]}`,
+		`{"id":"называть.VERB","ru":"называ́ть","pos":"VERB","aspect":"ipf","gov":["кого́-что"],"senses":[{"zh":"称作"}]}`,
+		`{"id":"заряжать.VERB","ru":"заряжа́ть","pos":"VERB","aspect":"ipf","senses":[{"zh":"充电"}],"forms":{"3sg":"заряжа́ет"}}`,
+		`{"id":"заряжать.VERB.2","ru":"заряжа́ть","pos":"VERB","aspect":"ipf","gov":["что"],"senses":[{"zh":"充电"}]}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(korpusDir, "content", "lexicon", "lexemes.jsonl"), []byte(lex), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(korpusDir, "content", "shared", "lemmas.tsv"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gov := "# verb, cases, pattern\nпосоветовать\tacc dat ins\tкому что\nсоветовать\tacc dat ins\tкому что\n"
+	if err := os.WriteFile(filepath.Join(korpusDir, "rulint", "government.tsv"), []byte(gov), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deck := `window.RU_ZH_B1_LESSON1 = {"cards":[{"ru":"посоветовать советовать рекомендовать блюдо заряжает называемый","zh":"测试"}]};` + "\n"
+	if err := os.WriteFile(filepath.Join(stageDir, "b1lesson1.js"), []byte(deck), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	parts := `window.RU_ZH_PARTICIPLES = {"называемый":[{"lemma":"называ́ть","pos":"PRTF","aspect":"ipf","zh":"称作"}]};`
+	if err := os.WriteFile(filepath.Join(stageDir, "participles.js"), []byte(parts), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := buildUsageFormsJS(korpusDir, stageDir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(stageDir, "usage-forms.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, payload, ok := strings.Cut(string(raw), "window.RU_ZH_USAGE_FORMS = ")
+	if !ok {
+		t.Fatal("missing assignment")
+	}
+	var out struct {
+		Forms map[string][]struct {
+			Lemma string `json:"lemma"`
+			Pos   string `json:"pos"`
+			Gov   string `json:"gov"`
+		} `json:"forms"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimSpace(payload), ";")), &out); err != nil {
+		t.Fatal(err)
+	}
+	for form, want := range map[string]string{
+		"посоветовать":  "кому что",
+		"советовать":    "кому что",
+		"рекомендовать": "кого-что",
+		"называемый":    "кого-что",
+		"заряжает":      "что",
+	} {
+		list := out.Forms[form]
+		if len(list) == 0 || list[0].Gov != want {
+			t.Errorf("%s gov = %+v, want %q", form, list, want)
+		}
+	}
+	if list := out.Forms["блюдо"]; len(list) == 0 || list[0].Gov != "" {
+		t.Errorf("noun gov should stay empty: %+v", list)
+	}
+}
+
 func TestInspectStageInventory(t *testing.T) {
 	stage := t.TempDir()
 	files := map[string]string{

@@ -305,8 +305,8 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 
 	posKeep := map[string]bool{"NOUN": true, "ADJ": true, "VERB": true, "PRON": true, "NUM": true, "PROPN": true, "DET": true}
 	type lexItem struct {
-		ID, Ru, Pos, Aspect, Partner, Zh string
-		Forms                            map[string]string
+		ID, Ru, Pos, Aspect, Partner, Zh, Gov string
+		Forms                                 map[string]string
 	}
 	var lex []*lexItem
 	lemmaNorm := map[string][]*lexItem{}
@@ -328,6 +328,7 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 			Pos     string                `json:"pos"`
 			Aspect  string                `json:"aspect"`
 			Partner string                `json:"partner"`
+			Gov     json.RawMessage       `json:"gov"`
 			Senses  []struct{ Zh string } `json:"senses"`
 			Forms   map[string]any        `json:"forms"`
 		}
@@ -351,6 +352,9 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 			}
 		}
 		it := &lexItem{ID: rec.ID, Ru: rec.Ru, Pos: rec.Pos, Aspect: rec.Aspect, Partner: rec.Partner, Zh: zh, Forms: fm}
+		if rec.Pos == "VERB" {
+			it.Gov = govFromJSON(rec.Gov)
+		}
 		lex = append(lex, it)
 		k := norm(it.Ru)
 		lemmaNorm[k] = append(lemmaNorm[k], it)
@@ -358,6 +362,38 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 	_ = f.Close()
 	if err := sc.Err(); err != nil {
 		return err
+	}
+
+	govTable := map[string]string{}
+	if gf, err := os.Open(filepath.Join(korpusDir, "rulint", "government.tsv")); err == nil {
+		gsc := bufio.NewScanner(gf)
+		gsc.Buffer(make([]byte, 0, 1<<20), 16<<20)
+		for gsc.Scan() {
+			line := strings.TrimSpace(gsc.Text())
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			fields := strings.Split(gsc.Text(), "	")
+			if len(fields) < 3 {
+				continue
+			}
+			key, value := norm(fields[0]), cleanGovText(fields[2])
+			if key != "" && value != "" {
+				govTable[key] = value
+			}
+		}
+		_ = gf.Close()
+	}
+	for _, x := range lex {
+		if x.Pos == "VERB" && x.Gov == "" {
+			x.Gov = govTable[norm(x.Ru)]
+		}
+	}
+	verbGov := map[string]string{}
+	for _, x := range lex {
+		if x.Pos == "VERB" && x.Gov != "" {
+			verbGov[norm(x.Ru)] = x.Gov
+		}
 	}
 
 	// Fill missing verb partner from reverse links.
@@ -393,6 +429,7 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		Aspect  string `json:"aspect,omitempty"`
 		Partner string `json:"partner,omitempty"`
 		Zh      string `json:"zh,omitempty"`
+		Gov     string `json:"gov,omitempty"`
 	}
 	truncateZh := func(s string) string {
 		rs := []rune(s)
@@ -419,9 +456,16 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		if x.Zh != "" {
 			e.Zh = truncateZh(x.Zh)
 		}
+		if x.Pos == "VERB" && x.Gov != "" {
+			e.Gov = x.Gov
+		}
 		list := forms[key]
-		for _, y := range list {
+		for i, y := range list {
 			if y.Lemma == e.Lemma && y.Pos == e.Pos {
+				if list[i].Gov == "" && e.Gov != "" {
+					list[i].Gov = e.Gov
+					forms[key] = list
+				}
 				return
 			}
 		}
@@ -436,6 +480,14 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 				}
 			}
 		}
+	}
+	for key, list := range forms {
+		for i := range list {
+			if (list[i].Pos == "VERB" || list[i].Pos == "PRTF") && list[i].Gov == "" {
+				list[i].Gov = verbGov[norm(list[i].Lemma)]
+			}
+		}
+		forms[key] = list
 	}
 
 	// Fallback from shared/lemmas.tsv
@@ -484,6 +536,12 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 		for _, e := range parts[key] {
 			if e.Pos == "" {
 				e.Pos = "PRTF"
+			}
+			if e.Gov != "" {
+				e.Gov = cleanGovText(e.Gov)
+			}
+			if e.Pos == "PRTF" && e.Gov == "" {
+				e.Gov = verbGov[norm(e.Lemma)]
 			}
 			e.Zh = truncateZh(e.Zh)
 			dup := false
@@ -548,6 +606,32 @@ func buildUsageFormsJS(korpusDir, stageDir string) error {
 	slices.Sort(keys)
 	fmt.Printf("usage-forms: %d forms for %d phrase cards (%d participle entries)\n", len(keys), phraseCards, participlesAdded)
 	return nil
+}
+
+func cleanGovText(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "̀", ""), "́", "")
+	return strings.TrimSpace(s)
+}
+
+func govFromJSON(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var list []string
+	if json.Unmarshal(raw, &list) == nil {
+		out := make([]string, 0, len(list))
+		for _, v := range list {
+			if v = cleanGovText(v); v != "" {
+				out = append(out, v)
+			}
+		}
+		return strings.Join(out, "; ")
+	}
+	var one string
+	if json.Unmarshal(raw, &one) == nil {
+		return cleanGovText(one)
+	}
+	return ""
 }
 
 func hasCyrillicLower(s string) bool {
