@@ -1,13 +1,13 @@
 {
   "repository": "https://github.com/foliata/korpus",
-  "revision": "9ac745fca6cfdf74519def1918ef55678d54b4c2",
+  "revision": "fbc96ac536e0d89ebd3ec859c9566f25e8c16a60",
   "exporter": "go -C rulint run ./cmd/rulint export-ru-zh-cards",
   "output": "data",
   "ownedByRuZhCards": [
     "data/versions.json",
     "data/deploy.json"
   ],
-  "searchRevision": "9ac745fca6cfdf74519def1918ef55678d54b4c2",
+  "searchRevision": "fbc96ac536e0d89ebd3ec859c9566f25e8c16a60",
   "inventory": {
     "lessonCards": {
       "b1lesson1.js": 14,
@@ -40,19 +40,17 @@
       "b2lesson7.js": 23,
       "b2lesson8.js": 24,
       "b2lesson9.js": 27,
-      "deck.js": 63,
-      "lesson1.js": 71,
-      "lesson10.js": 68,
-      "lesson11.js": 72,
-      "lesson12.js": 75,
-      "lesson2.js": 54,
-      "lesson3.js": 67,
-      "lesson5.js": 57,
-      "lesson6.js": 62,
-      "lesson7.js": 61,
-      "lesson8.js": 58,
-      "lesson9.js": 66
+      "deck.js": 50,
+      "lesson1.js": 57,
+      "lesson10.js": 29,
+      "lesson2.js": 27,
+      "lesson3.js": 51,
+      "lesson5.js": 41,
+      "lesson6.js": 37,
+      "lesson7.js": 46,
+      "lesson8.js": 43,
+      "lesson9.js": 25
     },
-    "phraseSourceKeys": 632
+    "phraseSourceKeys": 594
   }
 }

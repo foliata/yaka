@@ -121,10 +121,10 @@ func TestLibraryIntegrity(t *testing.T) {
 	if grammarCount != [3]int{162, 86, 345} {
 		t.Errorf("grammar counts = %v, want [162 86 345]", grammarCount)
 	}
-	if phraseCount != [3]int{356, 308, 774} {
-		t.Errorf("phrase counts = %v, want [356 308 774]", phraseCount)
+	if phraseCount != [3]int{356, 308, 406} {
+		t.Errorf("phrase counts = %v, want [356 308 406]", phraseCount)
 	}
-	for i, want := range []int{18, 12, 12} {
+	for i, want := range []int{18, 12, 10} {
 		lessons := lib.Books[i].Lessons["phrases"]
 		if len(lessons) != want {
 			t.Errorf("book %d phrase lessons = %d, want %d", i+1, len(lessons), want)
@@ -153,8 +153,8 @@ func TestLibraryIntegrity(t *testing.T) {
 		t.Errorf("book 1 phrase sources = %d (text keys %d)", b1Sourced, b1TextKeys)
 	}
 	for _, path := range []string{"/book/3/phrases/11", "/book/3/phrases/12"} {
-		if l := lib.ByPath[path]; l == nil || len(l.Cards) == 0 {
-			t.Errorf("missing %s", path)
+		if l := lib.ByPath[path]; l != nil && len(l.Cards) > 0 {
+			t.Errorf("%s should be empty (teacher PPT not provided)", path)
 		}
 	}
 	if textCount != [3]int{31, 123, 36} {
