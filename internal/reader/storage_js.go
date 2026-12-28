@@ -4,8 +4,10 @@ import (
 	"fmt"
 	goimage "image"
 	"net/url"
+	"runtime"
 	"strings"
 	"syscall/js"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -61,6 +63,31 @@ func keepFirst(path string) {
 
 // The launcher has loaded the font before the program starts, for the first screen.
 func (a *App) registerFont() error { return nil }
+
+var tidy struct {
+	timer *time.Timer
+	size  uint64 // of the heap after the last collection here
+}
+
+// tidyUp collects garbage once the page has been still for a moment. The collector holds
+// the page for tens of milliseconds on a phone, so web/launcher.tmpl has it wait longer
+// while cards turn and lists scroll.
+func tidyUp() {
+	const still = 1200 * time.Millisecond
+	if tidy.timer != nil {
+		tidy.timer.Reset(still)
+		return
+	}
+	tidy.timer = time.AfterFunc(still, func() {
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		if m.HeapAlloc > tidy.size+4<<20 {
+			runtime.GC()
+			runtime.ReadMemStats(&m)
+			tidy.size = m.HeapAlloc
+		}
+	})
+}
 
 // fetchDict waits for the dictionary the launcher downloads behind the program.
 func fetchDict(use func([]byte)) {

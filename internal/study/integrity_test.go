@@ -194,7 +194,7 @@ func TestLibraryIntegrity(t *testing.T) {
 			t.Errorf("usage form %s missing PRTF entry: %+v", tc.form, lib.Usage[tc.form])
 		}
 	}
-	if !slices.Contains(lib.Lemmas["шел"], "идти") {
+	if !slices.Contains(lib.lemmas("шел"), "идти") {
 		t.Errorf("missing lemmatization шел -> идти")
 	}
 	if len(lib.Glosses) < 100 {

@@ -43,7 +43,7 @@ func TestBinaryRoundTripAndSearchParity(t *testing.T) {
 			}
 		}
 	}
-	if len(decoded.Lemmas) != len(lib.Lemmas) || len(decoded.Usage) != len(lib.Usage) || len(decoded.Glosses) != len(lib.Glosses) {
+	if len(decoded.lemmaMap()) != len(lib.lemmaMap()) || len(decoded.Usage) != len(lib.Usage) || len(decoded.Glosses) != len(lib.Glosses) {
 		t.Fatalf("maps size mismatch")
 	}
 	if got := decoded.Usage["называемый"]; len(got) == 0 || got[0].Pos != "PRTF" {

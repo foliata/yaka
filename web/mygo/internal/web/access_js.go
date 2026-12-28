@@ -20,7 +20,7 @@ import (
 const accessRest = 120 * time.Millisecond
 
 // accessLag is how far the page falls behind content that never rests.
-const accessLag = 300 * time.Millisecond
+const accessLag = 1500 * time.Millisecond
 
 // accessDelay leaves the opening frames to the card.
 const accessDelay = 400 * time.Millisecond

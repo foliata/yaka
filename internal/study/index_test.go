@@ -115,3 +115,26 @@ func TestSplit(t *testing.T) {
 		}
 	}
 }
+
+// Forms are found by halving, so they must lie in order, and none may get lost.
+func TestWordForms(t *testing.T) {
+	lib, _ := Load(os.DirFS("../../data"))
+	lib.ensureDict()
+	all := lib.lemmaMap()
+	if len(all) != len(lib.forms.ends) || len(all) < 20000 || len(lib.forms.sets) > 1<<16 {
+		t.Fatal(len(all), len(lib.forms.ends), len(lib.forms.sets))
+	}
+	for form, words := range all {
+		if !slices.Equal(lib.lemmas(form), words) {
+			t.Fatal(form, lib.lemmas(form), words)
+		}
+	}
+	for _, none := range []string{"", "аааа", "яяяяя", "книг ами"} {
+		if lib.lemmas(none) != nil {
+			t.Fatal(none, lib.lemmas(none))
+		}
+	}
+	if got := lib.lemmas("книгами"); !slices.Equal(got, []string{"книга"}) {
+		t.Fatal(got)
+	}
+}

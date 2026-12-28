@@ -123,7 +123,7 @@ func (lib *Library) readDict() {
 	}
 	if err := lib.decodeDict(lib.lazy.aux, lib.lazy.strs); err != nil {
 		// A damaged dictionary leaves the course readable without lookups.
-		lib.Sources, lib.Usage, lib.Lemmas, lib.Glosses, lib.lazy.extra = nil, nil, nil, nil, nil
+		lib.Sources, lib.Usage, lib.forms, lib.Glosses, lib.lazy.extra = nil, nil, nil, nil, nil
 	}
 	lib.lazy.aux, lib.lazy.strs = nil, nil
 }
@@ -190,12 +190,23 @@ func (lib *Library) decodeDict(raw []byte, before []string) (err error) {
 		lib.Usage[k] = list
 	}
 	n = count(2)
-	lib.Lemmas = make(map[string][]string, n)
+	forms := &wordForms{ends: make([]uint32, 0, n), set: make([]uint16, 0, n)}
+	var keys strings.Builder
+	var words []string
 	for range n {
 		rest()
 		k := r.str()
-		lib.Lemmas[k] = r.strsSlice()
+		words = words[:0]
+		for range r.uvarint() {
+			if r.err != nil {
+				break
+			}
+			words = append(words, r.str())
+		}
+		forms.add(&keys, k, words)
 	}
+	forms.keys, forms.ids = keys.String(), nil
+	lib.forms = forms
 	n = count(2)
 	lib.Glosses = make(map[string][]Gloss, n)
 	for range n {
@@ -414,7 +425,7 @@ type ranked struct {
 func (lib *Library) search(module string, sourcesOnly bool, q string, grams bool) []SearchHit {
 	idx := lib.lazy.ready.Load()
 	terms := []string{q}
-	for _, lemma := range lib.Lemmas[q] {
+	for _, lemma := range lib.lemmas(q) {
 		if lemma != "" && !slices.Contains(terms, lemma) {
 			terms = append(terms, lemma)
 		}

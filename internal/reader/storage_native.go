@@ -47,6 +47,9 @@ func keepFirst(string) {}
 
 func (a *App) primeText() {}
 
+// tidyUp has nothing to do: the desktop apps collect on other cores.
+func tidyUp() {}
+
 // fetchDict has nothing to fetch: the desktop apps carry the whole course.
 func fetchDict(func([]byte)) {}
 

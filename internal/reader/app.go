@@ -88,6 +88,7 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 }
 
 func (a *App) View(c *ui.Context) {
+	tidyUp()
 	c.SetTheme(theme)
 	if a.Window != nil && c.Shortcut(0, ui.KeyF11) {
 		a.Window.ToggleFullScreen()

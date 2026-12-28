@@ -122,7 +122,7 @@ func (lib *Library) buildCardSearchText(card *Card) string {
 	terms.WriteString(text)
 	var words [32]string
 	for _, w := range russianWords(text, words[:0]) {
-		for _, lemma := range lib.Lemmas[w] {
+		for _, lemma := range lib.lemmas(w) {
 			terms.WriteByte(' ')
 			terms.WriteString(lemma)
 		}
@@ -142,7 +142,7 @@ func (lib *Library) Matches(card Card, q string) bool {
 	if strings.Contains(text, q) {
 		return true
 	}
-	for _, lemma := range lib.Lemmas[q] {
+	for _, lemma := range lib.lemmas(q) {
 		if lemma != "" && strings.Contains(text, lemma) {
 			return true
 		}
@@ -185,7 +185,7 @@ func (lib *Library) Snippet(card Card, q string) (sentence, term string) {
 					for _, w := range want {
 						if !strings.Contains(s.Search, w) {
 							matchedLemma := false
-							for _, l := range lib.Lemmas[w] {
+							for _, l := range lib.lemmas(w) {
 								if l != "" && strings.Contains(s.Search, l) {
 									matchedLemma = true
 									break
@@ -245,8 +245,8 @@ func (lib *Library) hasWordsNorm(normS, term string) bool {
 // SameWord compares two normalized forms by their dictionary words.
 func (lib *Library) SameWord(a, b string) bool {
 	lib.ensureDict()
-	if a == b || slices.Contains(lib.Lemmas[a], b) || slices.Contains(lib.Lemmas[b], a) {
+	if a == b || slices.Contains(lib.lemmas(a), b) || slices.Contains(lib.lemmas(b), a) {
 		return true
 	}
-	return slices.ContainsFunc(lib.Lemmas[a], func(l string) bool { return slices.Contains(lib.Lemmas[b], l) })
+	return slices.ContainsFunc(lib.lemmas(a), func(l string) bool { return slices.Contains(lib.lemmas(b), l) })
 }

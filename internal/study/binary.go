@@ -96,7 +96,7 @@ func (lib *Library) splitPassageSentences(text string) []Sentence {
 			var sb strings.Builder
 			sb.WriteString(norm)
 			for _, w := range russianWords(norm, wordsBuf[:0]) {
-				for _, lemma := range lib.Lemmas[w] {
+				for _, lemma := range lib.lemmas(w) {
 					sb.WriteByte(' ')
 					sb.WriteString(lemma)
 				}
@@ -419,7 +419,8 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 	for _, list := range lib.Usage {
 		auxUsageElems += len(list)
 	}
-	for _, list := range lib.Lemmas {
+	lemmas := lib.lemmaMap()
+	for _, list := range lemmas {
 		auxStrElems += len(list)
 	}
 	for _, list := range lib.Glosses {
@@ -479,11 +480,11 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(u.Partner)
 		}
 	}
-	lemmaKeys := sortedMapKeys(lib.Lemmas)
+	lemmaKeys := sortedMapKeys(lemmas)
 	aux.uvarint(uint64(len(lemmaKeys)))
 	for _, k := range lemmaKeys {
 		aux.str(k)
-		aux.strs(lib.Lemmas[k])
+		aux.strs(lemmas[k])
 	}
 	glossKeys := sortedMapKeys(lib.Glosses)
 	aux.uvarint(uint64(len(glossKeys)))

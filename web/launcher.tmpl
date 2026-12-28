@@ -104,6 +104,7 @@ const kept = new Promise(done => { saved = done; });
     await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
     const go = new Go();
     go.importObject.yaka = yakaPen(go);
+    go.env = {GOGC: '250'}; // tidyUp collects the rest in quiet moments
     const instance = await WebAssembly.instantiate(await compiled, go.importObject);
     // Let the tap just made show before the program takes the page over.
     await new Promise(done => document.hidden ? done() : requestAnimationFrame(() => setTimeout(done)));

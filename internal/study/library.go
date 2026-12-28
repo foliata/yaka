@@ -70,13 +70,14 @@ type Library struct {
 	Lessons     []*Lesson
 	Sources     map[string][]Source
 	Usage       map[string][]Usage
-	Lemmas      map[string][]string
-	Glosses     map[string][]Gloss // Chinese terms of a passage, with the Russian they stand for
+	Lemmas      map[string][]string // as the exports have them; a packed course has forms
+	Glosses     map[string][]Gloss  // Chinese terms of a passage, with the Russian they stand for
 	PassageByID map[string]string
 	Current     string
 	Versions    []Version
 
-	lazy *lazy
+	lazy  *lazy
+	forms *wordForms
 }
 
 var Modules = []string{"words", "phrases", "translation", "grammar", "texts"}
