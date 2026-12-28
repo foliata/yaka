@@ -146,7 +146,7 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 		if !links {
 			continue
 		}
-		if source.TextKey != "" && link(key, "阅读原文") {
+		if source.TextKey != "" && link(key, "阅读原文", "阅读原文 "+strconv.Itoa(i)) {
 			for _, l := range a.library.Lessons {
 				if l.Module != "texts" {
 					continue
@@ -161,7 +161,7 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 				}
 			}
 		}
-		if pdfPath.MatchString(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页") {
+		if pdfPath.MatchString(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页", "PDF "+strconv.Itoa(i)) {
 			openPDF(source)
 		}
 	}
@@ -218,8 +218,12 @@ func (a *App) sourceResult(c *ui.Context, h hit, card study.Card, q string) {
 	})
 }
 
-func link(c *ui.Context, label string) bool {
-	return ui.ButtonBase(c.Key(label)).Label(label).Height(actionHeight).AlignSelf(ui.Start).Children(func() {
+func link(c *ui.Context, label string, keyLabel ...string) bool {
+	key := label
+	if len(keyLabel) > 0 {
+		key = keyLabel[0]
+	}
+	return ui.ButtonBase(c.Key(key)).Label(label).Height(actionHeight).AlignSelf(ui.Start).Children(func() {
 		ui.Text(c, label).FontSize(mutedSize).TextColor(theme.TextMuted)
 	}).Clicked()
 }
