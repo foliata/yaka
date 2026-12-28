@@ -4,6 +4,7 @@ package study
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"slices"
@@ -296,7 +297,9 @@ func loadPhrases(files fs.FS, book int, add addCard) error {
 		var deck struct {
 			Cards []Phrase
 		}
-		if err := read(files, name, "RU_ZH_"+key, &deck); err != nil {
+		if err := read(files, name, "RU_ZH_"+key, &deck); errors.Is(err, fs.ErrNotExist) {
+			continue // no phrases picked for this lesson (data/phrase-picks.json)
+		} else if err != nil {
 			return err
 		}
 		for _, p := range deck.Cards {

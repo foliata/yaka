@@ -102,6 +102,6 @@ go run .
 | [scenes](scenes) | 封面与徽章的着色器、列车短片的 Blender 场景 |
 | [tests](tests) | 浏览器端到端冒烟回归 |
 
-学习内容来自 [Korpus](https://github.com/foliata/korpus)。默认读取同级仓库，也可以设置 `KORPUS_DIR`。运行 `go run ./cmd/yaka sync-korpus` 同步教材、索引与二进制快照 `data/library.yaka`。来源版本记录在 [korpus.lock.json](korpus.lock.json)。更新内容后重新构建，嵌入的数据才会随应用更新。
+学习内容来自 [Korpus](https://github.com/foliata/korpus)。默认读取同级仓库，也可以设置 `KORPUS_DIR`。运行 `go run ./cmd/yaka sync-korpus` 同步教材、索引与二进制快照 `data/library.yaka`。来源版本记录在 [korpus.lock.json](korpus.lock.json)。第三册用哪些词组由 [data/phrase-picks.json](data/phrase-picks.json) 决定，Korpus 里保留全部。更新内容后重新构建，嵌入的数据才会随应用更新。
 
 网页朗读已原生内置于 `internal/reader/audio_js.go`（纯 Go WASM，优先播放 Wikimedia Commons 录音，失败回退系统朗读）。[字体许可](data/fonts/OFL.txt) · [设计约定](DESIGN.md) · [更新记录](https://foliata.github.io/yaka/#/changelog)

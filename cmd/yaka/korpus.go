@@ -83,6 +83,12 @@ func cmdSyncKorpus(args []string) error {
 		return fmt.Errorf("请使用已提交的 Korpus 版本同步，确保锁文件对应实际数据")
 	}
 
+	kept, dropped, err := pickPhrases(stage, filepath.Join("data", "phrase-picks.json"))
+	if err != nil {
+		return fmt.Errorf("pick phrases: %w", err)
+	}
+	fmt.Printf("按 data/phrase-picks.json 选用 %d 张词组卡，略过 %d 张\n", kept, dropped)
+
 	stripped, err := stripCapitalStressDir(stage)
 	if err != nil {
 		return err
