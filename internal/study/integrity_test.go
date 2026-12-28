@@ -121,8 +121,8 @@ func TestLibraryIntegrity(t *testing.T) {
 	if grammarCount != [3]int{162, 86, 345} {
 		t.Errorf("grammar counts = %v, want [162 86 345]", grammarCount)
 	}
-	if phraseCount != [3]int{356, 308, 406} {
-		t.Errorf("phrase counts = %v, want [356 308 406]", phraseCount)
+	if phraseCount != [3]int{356, 308, 408} {
+		t.Errorf("phrase counts = %v, want [356 308 408]", phraseCount)
 	}
 	for i, want := range []int{18, 12, 10} {
 		lessons := lib.Books[i].Lessons["phrases"]
