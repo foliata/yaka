@@ -94,7 +94,7 @@ func (a *App) study(c *ui.Context, l *study.Lesson) {
 		ui.Row(c).Height(headerHeight).Padding(0, railEdge+12).AlignItems(ui.Center).Gap(12).Children(func() {
 			a.barTitle(c, l, !left)
 			if ui.ButtonBase(c).Label("返回").Gap(12).Height(actionHeight).Children(func() {
-				ui.Image(c, a.logo).Size(36, 36)
+				image(c, a.logo).Size(36, 36)
 				ui.Text(c, "Yaka").Bold().FontSize(18)
 			}).Clicked() || a.key(c, ui.KeyEscape) {
 				a.back()
@@ -363,7 +363,7 @@ func (a *App) question(c *ui.Context, l *study.Lesson, card study.Card, large bo
 		if tr {
 			text = card.Back
 		}
-		a.speaker(c, text, card.Audio)
+		a.speaker(c, text, card.Sound())
 	}
 	ru := func(front bool) {
 		if tr {
@@ -463,7 +463,7 @@ func (a *App) exercise(c *ui.Context, l *study.Lesson, card study.Card, large bo
 		text = card.Back
 	}
 	if canSpeak && a.revealed {
-		a.speaker(c, text, card.Audio)
+		a.speaker(c, text, card.Sound())
 	}
 	size := textSize(card.Front, false, large, true)
 	left, right, blank := strings.Cut(card.Front, "___")

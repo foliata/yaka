@@ -65,7 +65,7 @@ Yaka 使用 Go 1.27.3+ 和 [MyGo](https://github.com/egoist/mygo) 0.11.1。macOS
 go run .
 ~~~
 
-网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。除浏览器冒烟测试需要 Node.js 20+ 外，构建、同步和发布工具都由 Go 实现（`go run ./cmd/yaka`）。
+网页预览运行 `go run ./cmd/site -serve 127.0.0.1:5173`，访问 [localhost:5173](http://127.0.0.1:5173/)。修改源码后重新运行命令。构建网页时装有 `xz` 命令，程序包会更小。除浏览器冒烟测试需要 Node.js 20+ 外，构建、同步和发布工具都由 Go 实现（`go run ./cmd/yaka`）。
 
 `main` 分支只接受 Pull Request：先在分支上提交、开 PR，再合并；不能直接推送、force push 或删除。提交前在本地运行 `npm run check`。发版见[下文](#发版)。
 
@@ -98,7 +98,7 @@ go run .
 | [internal/study](internal/study) | 课程、词形索引、课文出处与卡片 ID |
 | [cmd/site](cmd/site) | 网站构建和本地预览 |
 | [cmd/yaka](cmd/yaka) | 纯 Go 语料同步、二进制打包、版本管理与发布 CLI |
-| [web](web) | WebAssembly 启动模板、离线缓存与品牌素材 |
+| [web](web) | 静态首屏、WebAssembly 启动模板、离线缓存、MyGo 网页端补丁与品牌素材 |
 | [scenes](scenes) | 封面与徽章的着色器、列车短片的 Blender 场景 |
 | [tests](tests) | 浏览器端到端冒烟回归 |
 

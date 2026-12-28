@@ -108,7 +108,7 @@ func TestLibraryIntegrity(t *testing.T) {
 						}
 					}
 				}
-				if len(lib.Sentences[c.ID]) == 0 {
+				if len(lib.lazy.ready.Load().sentences[c.ID]) == 0 {
 					t.Errorf("passage %s has no pre-split sentences", c.ID)
 				}
 			}
@@ -194,7 +194,7 @@ func TestLibraryIntegrity(t *testing.T) {
 			t.Errorf("usage form %s missing PRTF entry: %+v", tc.form, lib.Usage[tc.form])
 		}
 	}
-	if !slices.Contains(lib.Lemmas["шел"], "идти") {
+	if !slices.Contains(lib.lemmas("шел"), "идти") {
 		t.Errorf("missing lemmatization шел -> идти")
 	}
 	if len(lib.Glosses) < 100 {

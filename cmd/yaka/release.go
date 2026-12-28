@@ -448,6 +448,9 @@ func buildIconsFromEmblem(source string) error {
 	if err := ff(scale(192), filepath.Join("web", "public", "icons", "icon-192.png")); err != nil {
 		return err
 	}
+	if err := ff(scale(108), filepath.Join("web", "public", "icons", "logo.webp")); err != nil {
+		return err
+	}
 	if err := ff(maskable, filepath.Join("web", "public", "icons", "icon-maskable.png")); err != nil {
 		return err
 	}

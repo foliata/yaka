@@ -1,13 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ulikunitz/xz/lzma"
 )
 
 // TestBuiltSite ports the dist/ deployment & version invariants from tests/check-site.js.
@@ -17,17 +21,23 @@ func TestBuiltSite(t *testing.T) {
 		t.Fatal(err)
 	}
 	dist := filepath.Join(root, "dist")
-	if _, err := os.Stat(filepath.Join(dist, "yaka.wasm")); err != nil {
+	packed, err := os.Open(filepath.Join(dist, "yaka.wasm.lzma"))
+	if err != nil {
 		t.Skip("dist/ not built yet; run `go run ./cmd/site` first")
 	}
+	defer packed.Close()
 
 	// 1. Valid WASM magic header (\0asm\x01\x00\x00\x00).
-	wasm, err := os.ReadFile(filepath.Join(dist, "yaka.wasm"))
+	dec, err := lzma.NewReader(bufio.NewReader(packed))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasm, err := io.ReadAll(dec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.HasPrefix(wasm, []byte{0x00, 'a', 's', 'm', 0x01, 0x00, 0x00, 0x00}) {
-		t.Fatal("dist/yaka.wasm is not a valid WebAssembly binary")
+		t.Fatal("dist/yaka.wasm.lzma does not hold a WebAssembly binary")
 	}
 
 	// 2. All HTML bookmarks serve the identical MyGo launcher referencing yaka.wasm.
@@ -35,24 +45,24 @@ func TestBuiltSite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(launcher, []byte("yaka.wasm")) {
-		t.Fatal("launcher missing yaka.wasm")
+	if !bytes.Contains(launcher, []byte("program.js")) {
+		t.Fatal("launcher does not load the program")
 	}
 	if bytes.Contains(launcher, []byte("tango-audio.js")) {
 		t.Fatal("launcher still references removed tango-audio.js")
 	}
-	if !bytes.Contains(launcher, []byte("正在下载课本")) || !bytes.Contains(launcher, []byte("cache.put(wasmURL")) {
-		t.Fatal("launcher must fetch the wasm once with progress and cache it")
+	if !bytes.Contains(launcher, []byte("正在下载课本")) {
+		t.Fatal("launcher must tell how the download goes")
 	}
-	sw, err := os.ReadFile(filepath.Join(dist, "sw.js"))
-	if err != nil {
-		t.Fatal(err)
+	// The page downloads the program and the dictionary once; the offline worker takes both
+	// from where the page left them. tests/browser-smoke.js watches the requests.
+	if st, err := packed.Stat(); err != nil || st.Size() > 3<<20 {
+		t.Errorf("the program takes more than 3 MB to download (DEC-30): %d", st.Size())
 	}
-	if installAt := bytes.Index(sw, []byte("self.addEventListener('install'")); installAt < 0 || bytes.Contains(sw[:installAt], []byte("yaka.wasm")) {
-		t.Fatal("service worker must not precache yaka.wasm during install")
-	}
-	if !bytes.Contains(sw, []byte("const wasm = relative === 'yaka.wasm?v=' + version")) {
-		t.Fatal("service worker must cache yaka.wasm at runtime")
+	for _, file := range []string{"rest.yaka.lzma", "program.js", "sw.js"} {
+		if st, err := os.Stat(filepath.Join(dist, file)); err != nil || st.Size() == 0 {
+			t.Errorf("missing %s", file)
+		}
 	}
 	entries, err := os.ReadDir(dist)
 	if err != nil {
@@ -75,7 +85,7 @@ func TestBuiltSite(t *testing.T) {
 		}
 	}
 	slices.Sort(jsFiles)
-	wantJS := []string{"sw.js", "wasm_exec.js"}
+	wantJS := []string{"program.js", "sw.js", "wasm_exec.js"}
 	if !slices.Equal(jsFiles, wantJS) {
 		t.Errorf("dist/*.js = %v, want %v", jsFiles, wantJS)
 	}

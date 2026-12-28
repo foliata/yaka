@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -14,13 +15,15 @@ import (
 	"runtime"
 	"strings"
 	"text/template"
+
+	"github.com/foliata/yaka/internal/study"
 )
 
 func main() {
 	addr := flag.String("serve", "", "serve the built site on this address")
 	alpha := flag.String("alpha", "", "build the alpha preview, labelled with this text (branch@commit)")
 	flag.Parse()
-	if err := build(*alpha); err != nil {
+	if err := build(*alpha, *addr == ""); err != nil {
 		log.Fatal(err)
 	}
 	if *addr != "" {
@@ -34,7 +37,54 @@ func main() {
 	}
 }
 
-func build(alpha string) error {
+// overlayFile has the go command read other files in place of those of the repository, or
+// none where the other is "".
+func overlayFile(dir string, replace map[string]string) (string, error) {
+	full := map[string]string{}
+	for from, to := range replace {
+		var err error
+		if from, err = filepath.Abs(from); err != nil {
+			return "", err
+		}
+		if to != "" {
+			if to, err = filepath.Abs(to); err != nil {
+				return "", err
+			}
+		}
+		full[from] = to
+	}
+	b, err := json.Marshal(map[string]any{"Replace": full})
+	if err != nil {
+		return "", err
+	}
+	file := filepath.Join(dir, "overlay.json")
+	return file, os.WriteFile(file, b, 0644)
+}
+
+// standIns puts the packages in web/std in the place of those of the standard library.
+func standIns(replace map[string]string) error {
+	return filepath.WalkDir("web/std", func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || strings.HasSuffix(file, "_test.go") {
+			return err
+		}
+		pkg, err := filepath.Rel("web/std", filepath.Dir(file))
+		if err != nil {
+			return err
+		}
+		dir := filepath.Join(runtime.GOROOT(), "src", pkg)
+		old, err := filepath.Glob(filepath.Join(dir, "*.go"))
+		if err != nil || len(old) == 0 {
+			return fmt.Errorf("标准库里没有 %s：%v", pkg, err)
+		}
+		for _, name := range old {
+			replace[name] = ""
+		}
+		replace[filepath.Join(dir, "browser.go")] = file
+		return nil
+	})
+}
+
+func build(alpha string, small bool) error {
 	var pkg struct{ Version string }
 	b, err := os.ReadFile("package.json")
 	if err != nil {
@@ -83,21 +133,86 @@ func build(alpha string) error {
 	if err = os.WriteFile(filepath.Join(stage, "data", "versions.js"), versionsJS, 0644); err != nil {
 		return err
 	}
-	cmd := exec.Command("go", "build", "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", filepath.Join(stage, "yaka.wasm"), ".")
+	// The path ends up inside the program, so it stays the same from build to build.
+	work := ".site-work"
+	if err = os.RemoveAll(work); err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+	modfile, err := patchedMyGo(work)
+	if err != nil {
+		return err
+	}
+	// Examples, passages and the dictionary follow once the program runs.
+	raw, err := os.ReadFile("data/library.yaka")
+	if err != nil {
+		return err
+	}
+	course, rest, err := study.Split(raw)
+	if err != nil {
+		return err
+	}
+	courseFile, restFile := filepath.Join(work, "library.yaka"), filepath.Join(work, "rest.yaka")
+	for file, data := range map[string][]byte{courseFile: course, restFile: rest} {
+		if err = os.WriteFile(file, data, 0644); err != nil {
+			return err
+		}
+	}
+	if err = pack(restFile, filepath.Join(stage, "rest.yaka.lzma"), small); err != nil {
+		return err
+	}
+	replace := map[string]string{"data/library.yaka": courseFile}
+	if err = standIns(replace); err != nil {
+		return err
+	}
+	direct, err := findDirectly(work, replace)
+	if err != nil {
+		return err
+	}
+	if !direct {
+		log.Print("运行时的 findfunc 变了，程序会多占 4 MB 内存，请核对 cmd/site/slim.go")
+	}
+	overlay, err := overlayFile(work, replace)
+	if err != nil {
+		return err
+	}
+	program := filepath.Join(work, "yaka.wasm")
+	cmd := exec.Command("go", "build", "-modfile="+modfile, "-overlay="+overlay, "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", program, ".")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	cmd.Stderr = os.Stderr
 	if err = cmd.Run(); err != nil {
+		return err
+	}
+	if err = slim(program, direct); err != nil {
+		log.Print("程序没有瘦身，会大一成左右：", err)
+	}
+	if err = pack(program, filepath.Join(stage, "yaka.wasm.lzma"), small); err != nil {
+		return err
+	}
+	var unpack []byte
+	for _, file := range []string{"web/lzma.js", "web/program.js"} {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		unpack = append(append(unpack, b...), ";\n"...)
+	}
+	if err = os.WriteFile(filepath.Join(stage, "program.js"), unpack, 0644); err != nil {
 		return err
 	}
 	loader, err := os.ReadFile(filepath.Join(runtime.GOROOT(), "lib/wasm/wasm_exec.js"))
 	if err != nil {
 		return err
 	}
-	if err = os.WriteFile(filepath.Join(stage, "wasm_exec.js"), loader, 0644); err != nil {
+	pen, err := os.ReadFile("web/pen.js")
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile(filepath.Join(stage, "wasm_exec.js"), append(append(loader, '\n'), pen...), 0644); err != nil {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{filepath.Join(stage, "yaka.wasm"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/public/sw.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{program, restFile, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -106,13 +221,22 @@ func build(alpha string) error {
 	}
 	hash.Write([]byte(alpha))
 	revision := fmt.Sprintf("%x", hash.Sum(nil)[:10])
+	first, err := firstScreen(stage, revision)
+	if err != nil {
+		return err
+	}
+	packed, err := os.Stat(filepath.Join(stage, "yaka.wasm.lzma"))
+	if err != nil {
+		return err
+	}
+	first.Size = packed.Size()
 	for _, src := range []string{"web/launcher.tmpl", "web/public/sw.js"} {
 		t, err := template.ParseFiles(src)
 		if err != nil {
 			return err
 		}
 		var out strings.Builder
-		if err = t.Execute(&out, revision); err != nil {
+		if err = t.Execute(&out, first); err != nil {
 			return err
 		}
 		page := out.String()

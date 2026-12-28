@@ -3,7 +3,7 @@ package reader
 import (
 	"fmt"
 	"html"
-	"regexp"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -19,9 +19,56 @@ type hit struct {
 
 type searchState struct {
 	query, filter, key string
+	shown              string // the query the matches answer
+	typed              string
+	at                 time.Time // when typed last changed
 	matches            []hit
 	scope              int
 	open               string // the source whose whole text is out
+}
+
+// typingRest is how long the learner pauses before the results follow the query, so
+// that laying them out never holds a letter back.
+const typingRest = 90 * time.Millisecond
+
+// Settle readies what the first answer shows, once the opening page has come to rest.
+func (a *App) Settle() {
+	library := a.base
+	time.AfterFunc(300*time.Millisecond, func() {
+		a.Window.Update(a.primeText)
+		library.WarmDict()
+	})
+	if !library.Whole() {
+		fetchRest(func(raw []byte) {
+			if err := library.Supply(raw); err != nil {
+				log.Print(err)
+				return
+			}
+			library.WarmDict()
+			a.Window.Update(func() {
+				// Edited decks took what they could from the course before.
+				if lib, err := library.WithDecks(a.Decks, a.Deleted); err == nil && a.base == library {
+					a.library = lib
+				}
+			})
+		})
+	}
+}
+
+// absent says that there is nothing, or that it has yet to arrive (study.Split).
+func (a *App) absent(c *ui.Context, text string) {
+	if !a.library.Whole() {
+		text = "还在下载，稍等就会出现。"
+	}
+	ui.Text(c, text).TextColor(theme.TextMuted)
+}
+
+// warm builds the search index ahead of the first query.
+func (a *App) warm() {
+	if a.warmed != a.library && a.library.Whole() {
+		a.warmed = a.library
+		go a.library.Warm()
+	}
 }
 
 func (a *App) results(c *ui.Context, path string) {
@@ -39,13 +86,29 @@ func (a *App) results(c *ui.Context, path string) {
 		if path == "/search" {
 			segments(c, &s.scope, "全部", "单词", "词组", "课文", "语法")
 		}
+		a.warm()
+		if q != s.typed {
+			s.typed, s.at = q, c.Now()
+		}
 		if q == "" {
 			return
 		}
 	}
 	now := time.Now().UnixMilli()
 	key := path + strconv.Itoa(s.scope) + ":" + q
+	rest := typingRest - c.Now().Sub(s.at)
+	if s.key != key && !review && (rest > 0 || !a.library.Ready()) {
+		if !a.library.Whole() {
+			ui.Text(c, "词典还在下载，到了就能查。").TextColor(theme.TextMuted)
+		}
+		c.After(max(rest, 16*time.Millisecond))
+		if s.shown == "" || !strings.HasPrefix(s.key, path+strconv.Itoa(s.scope)+":") {
+			return
+		}
+		key, q = s.key, s.shown
+	}
 	if s.key != key || review {
+		s.shown = q
 		s.key = key
 		s.matches = nil
 		if review {
@@ -126,7 +189,14 @@ func (a *App) results(c *ui.Context, path string) {
 	}
 }
 
-var pdfPath = regexp.MustCompile("^sources/[a-zA-Z0-9_-]+[.]pdf$")
+// ownPDF tells a page of the textbook that comes with the app from any other address.
+func ownPDF(path string) bool {
+	name, ok := strings.CutPrefix(path, "sources/")
+	name, pdf := strings.CutSuffix(name, ".pdf")
+	return ok && pdf && name != "" && !strings.ContainsFunc(name, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')
+	})
+}
 
 func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 	for i, source := range card.Sources {
@@ -161,7 +231,7 @@ func (a *App) citations(c *ui.Context, card study.Card, links bool) {
 				}
 			}
 		}
-		if pdfPath.MatchString(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页", "PDF "+strconv.Itoa(i)) {
+		if ownPDF(source.PDF) && link(key, "教材 PDF · 第 "+source.Page+" 页", "PDF "+strconv.Itoa(i)) {
 			openPDF(source)
 		}
 	}
@@ -190,7 +260,7 @@ func (a *App) sourceResult(c *ui.Context, h hit, card study.Card, q string) {
 			full := a.passage(source.TextKey)
 			ui.Row(c.Key("place " + strconv.Itoa(i))).Wrap().GapX(16).AlignItems(ui.Center).Children(func() {
 				place := strings.Trim(source.Unit+" · "+source.Number, " ·")
-				if pdfPath.MatchString(source.PDF) {
+				if ownPDF(source.PDF) {
 					if link(c, place+"，原书第 "+source.Page+" 页") {
 						openPDF(source)
 					}

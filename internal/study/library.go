@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 type Card struct {
@@ -71,25 +69,20 @@ type Library struct {
 	Lessons     []*Lesson
 	Sources     map[string][]Source
 	Usage       map[string][]Usage
-	Lemmas      map[string][]string
-	Glosses     map[string][]Gloss // Chinese terms of a passage, with the Russian they stand for
-	Sentences   map[string][]Sentence
+	Lemmas      map[string][]string // as the exports have them; a packed course has forms
+	Glosses     map[string][]Gloss  // Chinese terms of a passage, with the Russian they stand for
 	PassageByID map[string]string
 	Current     string
 	Versions    []Version
 
-	auxRaw    []byte
-	auxOnce   sync.Once
-	index     *searchIndex
-	customIdx bool // set when WithDecks overlaid or added custom decks
+	lazy  *lazy
+	forms *wordForms
 }
 
 var Modules = []string{"words", "phrases", "translation", "grammar", "texts"}
 var Names = map[string]string{"words": "单词", "phrases": "词组", "grammar": "语法", "translation": "翻译", "texts": "课文"}
-var stress = regexp.MustCompile("\\[([А-Яа-яЁё])\\]")
 
-func accent(s string) string { return stress.ReplaceAllString(s, "$1́") }
-func Plain(s string) string  { return strings.ReplaceAll(s, "́", "") }
+func Plain(s string) string { return strings.ReplaceAll(s, "́", "") }
 
 // Exports contain one or more window.NAME = JSON assignments. Decode only the
 // JSON value, never the surrounding JavaScript or any subsequent assignment.
@@ -108,21 +101,20 @@ func read(files fs.FS, name, key string, dst any) error {
 	return nil
 }
 
-func Normalize(s string) string {
-	return strings.ReplaceAll(strings.ToLower(Plain(strings.TrimSpace(s))), "ё", "е")
-}
-
+// Load reads the packed course. The program has no other reader in it, which would
+// only add to the download.
 func Load(files fs.FS) (*Library, error) {
-	if raw, err := fs.ReadFile(files, "library.yaka"); err == nil {
-		return DecodeBinary(raw)
+	raw, err := fs.ReadFile(files, "library.yaka")
+	if err != nil {
+		return nil, err
 	}
-	return LoadLegacyJS(files)
+	return DecodeBinary(raw)
 }
 
 // LoadLegacyJS reads the legacy window.NAME = JSON exports (used by cmd/yaka
 // when packing Korpus exports into library.yaka).
 func LoadLegacyJS(files fs.FS) (*Library, error) {
-	lib := &Library{ByPath: make(map[string]*Lesson)}
+	lib := &Library{ByPath: make(map[string]*Lesson), lazy: &lazy{}}
 	for i := 1; i <= 3; i++ {
 		book := &lib.Books[i-1]
 		book.Title = fmt.Sprintf("大学俄语 %d", i)
@@ -158,7 +150,14 @@ func LoadLegacyJS(files fs.FS) (*Library, error) {
 	if err := lib.loadIndex(files); err != nil {
 		return nil, err
 	}
-	lib.buildDerived()
+	lib.PassageByID = make(map[string]string, 256)
+	for _, l := range lib.Lessons {
+		if l.Module == "texts" {
+			for _, card := range l.Cards {
+				lib.PassageByID[card.ID] = card.Back
+			}
+		}
+	}
 	return lib, nil
 }
 

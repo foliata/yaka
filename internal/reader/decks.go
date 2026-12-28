@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -288,17 +287,13 @@ func (a *App) deck(l *study.Lesson, title string) study.Deck {
 	d := study.Deck{ID: l.DeckID, Title: title}
 	for _, card := range l.Cards {
 		p := *card.Phrase
-		p.Ru = bracketStress(card.Front)
+		p.Ru = study.Brackets(card.Front)
 		p.Grammar = slices.Clone(card.Grammar)
 		p.Words = nil
 		d.Cards = append(d.Cards, p)
 	}
 	return d
 }
-
-func bracketStress(s string) string { return stressMark.ReplaceAllString(s, "[$1]") }
-
-var stressMark = regexp.MustCompile("([А-Яа-яЁё])\u0301")
 
 func (a *App) editDeck(l *study.Lesson, i int, title string) {
 	d := a.deck(l, title)

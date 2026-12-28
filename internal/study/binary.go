@@ -13,7 +13,8 @@ import (
 
 const (
 	binaryMagic   = "YAKA"
-	binaryVersion = 4
+	binaryVersion = 5
+	headerSize    = len(binaryMagic) + 1 + 4 // the length of the course comes last
 )
 
 // Sentence holds one pre-split passage sentence, its normalized text,
@@ -28,18 +29,6 @@ type Sentence struct {
 type CardRef struct {
 	LessonIdx uint16
 	CardIdx   uint16
-}
-
-type postingSpan struct {
-	Off uint32
-	Len uint32
-}
-
-type searchIndex struct {
-	refs        []CardRef
-	normFront   map[uint32]string // only for texts cards
-	postingData []uint32
-	postings    map[uint64]postingSpan
 }
 
 // SearchHit is one matched card in a library search.
@@ -67,28 +56,6 @@ func hasCyrillic(s string) bool {
 	return false
 }
 
-// appendIndexGrams emits within-word 3-rune trigrams plus 2-rune CJK bigrams.
-func appendIndexGrams(s string, dst []uint64) []uint64 {
-	dst = dst[:0]
-	var r0, r1 rune
-	n := 0
-	for _, r2 := range s {
-		if r2 == ' ' || r2 == '\n' || r2 == '\t' || r2 == ',' || r2 == '.' || r2 == ';' || r2 == ':' || r2 == '!' || r2 == '?' || r2 == '(' || r2 == ')' || r2 == '—' || r2 == '·' {
-			n = 0
-			continue
-		}
-		if n >= 1 && (isCJK(r1) || isCJK(r2)) {
-			dst = append(dst, cjkBigramKey(r1, r2))
-		}
-		if n >= 2 {
-			dst = append(dst, trigramKey(r0, r1, r2))
-		}
-		r0, r1 = r1, r2
-		n++
-	}
-	return dst
-}
-
 // appendQueryGrams emits index keys that MUST appear in any matching card for q.
 func appendQueryGrams(q string, dst []uint64) ([]uint64, bool) {
 	dst = dst[:0]
@@ -114,92 +81,19 @@ func appendQueryGrams(q string, dst []uint64) ([]uint64, bool) {
 	return dst, len(dst) > 0
 }
 
-// buildDerived populates pre-split passage sentences, O(1) passage lookup,
-// pre-normalized glosses, and the in-memory trigram + CJK-bigram search index.
-func (lib *Library) buildDerived() {
-	if lib.PassageByID == nil {
-		lib.PassageByID = make(map[string]string, 256)
-	}
-	lib.Sentences = make(map[string][]Sentence, 256)
-	for k, list := range lib.Glosses {
-		for i := range list {
-			if list[i].NormRu == "" {
-				list[i].NormRu = Normalize(list[i].Ru)
-			}
-			if list[i].NormZh == "" {
-				list[i].NormZh = Normalize(list[i].Zh)
-			}
-		}
-		lib.Glosses[k] = list
-	}
-
-	totalCards := 0
-	for _, l := range lib.Lessons {
-		totalCards += len(l.Cards)
-	}
-	refs := make([]CardRef, 0, totalCards)
-	normFront := make(map[uint32]string, 256)
-	buckets := make(map[uint64][]uint32, 24576)
-	var grams []uint64
-	seen := make(map[uint64]uint32, 512)
-
-	for li, l := range lib.Lessons {
-		for ci := range l.Cards {
-			card := &l.Cards[ci]
-			id := uint32(len(refs))
-			refs = append(refs, CardRef{LessonIdx: uint16(li), CardIdx: uint16(ci)})
-			if l.Module == "texts" {
-				lib.PassageByID[card.ID] = card.Back
-				lib.Sentences[card.ID] = lib.splitPassageSentences(card.Back)
-				normFront[id] = Normalize(card.Front)
-			}
-			grams = appendIndexGrams(card.SearchText, grams)
-			stamp := id + 1
-			for _, g := range grams {
-				if seen[g] == stamp {
-					continue
-				}
-				seen[g] = stamp
-				buckets[g] = append(buckets[g], id)
-			}
-		}
-	}
-
-	totalPostings := 0
-	for _, list := range buckets {
-		totalPostings += len(list)
-	}
-	postingData := make([]uint32, 0, totalPostings)
-	postings := make(map[uint64]postingSpan, len(buckets))
-	for k, list := range buckets {
-		off := uint32(len(postingData))
-		postingData = append(postingData, list...)
-		postings[k] = postingSpan{Off: off, Len: uint32(len(list))}
-	}
-	lib.index = &searchIndex{
-		refs:        refs,
-		normFront:   normFront,
-		postingData: postingData,
-		postings:    postings,
-	}
-}
-
 func (lib *Library) splitPassageSentences(text string) []Sentence {
 	var out []Sentence
 	var wordsBuf [48]string
 	start := 0
 	for start < len(text) {
-		end := len(text)
-		if loc := sentenceEnd.FindStringIndex(text[start:]); loc != nil {
-			end = start + loc[1]
-		}
+		end := start + sentenceEnd(text[start:])
 		s := strings.TrimSpace(text[start:end])
 		if s != "" {
 			norm := Normalize(s)
 			var sb strings.Builder
 			sb.WriteString(norm)
 			for _, w := range russianWords(norm, wordsBuf[:0]) {
-				for _, lemma := range lib.Lemmas[w] {
+				for _, lemma := range lib.lemmas(w) {
 					sb.WriteByte(' ')
 					sb.WriteString(lemma)
 				}
@@ -216,7 +110,6 @@ func (lib *Library) splitPassageSentences(text string) []Sentence {
 type strPool struct {
 	index map[string]uint32
 	list  []string
-	size  int
 }
 
 func newStrPool() *strPool {
@@ -232,13 +125,13 @@ func (p *strPool) intern(s string) uint32 {
 	id := uint32(len(p.list))
 	p.index[s] = id
 	p.list = append(p.list, s)
-	p.size += len(s)
 	return id
 }
 
 type binWriter struct {
-	buf []byte
-	sp  *strPool
+	buf  []byte
+	sp   *strPool
+	next uint32 // the first string not yet written
 }
 
 func (w *binWriter) uvarint(v uint64) {
@@ -255,7 +148,17 @@ func (w *binWriter) varint(v int64) {
 
 func (w *binWriter) byte(b byte) { w.buf = append(w.buf, b) }
 
-func (w *binWriter) str(s string) { w.uvarint(uint64(w.sp.intern(s))) }
+// str writes 0 for a string seen for the first time, which is the next one in the
+// table, and otherwise its place there plus one.
+func (w *binWriter) str(s string) {
+	id := w.sp.intern(s)
+	if id == w.next {
+		w.byte(0)
+		w.next++
+		return
+	}
+	w.uvarint(uint64(id) + 1)
+}
 
 func (w *binWriter) strs(list []string) {
 	w.uvarint(uint64(len(list)))
@@ -327,14 +230,20 @@ func (w *binWriter) phrase(p Phrase) {
 	}
 }
 
-func packRawBlock(sp *strPool, body []byte) []byte {
-	hdr := &binWriter{buf: make([]byte, 0, 16+sp.size+len(sp.list)*2+len(body))}
-	hdr.uvarint(uint64(len(sp.list)))
-	hdr.uvarint(uint64(sp.size))
-	for _, s := range sp.list {
+// packRawBlock puts the strings that body added to the table in front of it.
+func packRawBlock(sp *strPool, from int, body []byte) []byte {
+	list := sp.list[from:]
+	size := 0
+	for _, s := range list {
+		size += len(s)
+	}
+	hdr := &binWriter{buf: make([]byte, 0, 16+size+len(list)*2+len(body))}
+	hdr.uvarint(uint64(len(list)))
+	hdr.uvarint(uint64(size))
+	for _, s := range list {
 		hdr.buf = append(hdr.buf, s...)
 	}
-	for _, s := range sp.list {
+	for _, s := range list {
 		hdr.uvarint(uint64(len(s)))
 	}
 	hdr.buf = append(hdr.buf, body...)
@@ -349,11 +258,16 @@ func packRawBlock(sp *strPool, body []byte) []byte {
 //     Inverted trigram index and pre-split sentences are built lazily once on
 //     first search, saving >1.5 MB from the WASM download.
 func (lib *Library) EncodeBinary() ([]byte, error) {
-	lib.EnsureIndex()
+	lib.ensureDict()
+	core, sp := lib.encodeCourse()
+	return append(core, lib.encodeDict(sp)...), nil
+}
 
+// encodeCourse returns the course with its header, and the strings it holds.
+func (lib *Library) encodeCourse() ([]byte, *strPool) {
 	// --- Block 0: Core ---
 	coreSP := newStrPool()
-	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP}
+	core := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP, next: 1}
 
 	var (
 		nCards, nStrElems, nSrcElems, nForms, nFormRows, nDetail, nEx, nPhr, nWords, nStress, nCols int
@@ -493,11 +407,19 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 		core.str(v.Date)
 		core.strs(v.Items)
 	}
-	coreBytes := packRawBlock(coreSP, core.buf)
+	coreBytes := packRawBlock(coreSP, 0, core.buf)
+	out := make([]byte, 0, headerSize+len(coreBytes))
+	out = append(out, binaryMagic...)
+	out = append(out, binaryVersion)
+	out = binary.LittleEndian.AppendUint32(out, uint32(len(coreBytes)))
+	return append(out, coreBytes...), coreSP
+}
 
+func (lib *Library) encodeDict(coreSP *strPool) []byte {
 	// --- Block 1: Aux (SearchText + Maps only; index built lazily on first search) ---
-	auxSP := newStrPool()
-	aux := &binWriter{buf: make([]byte, 0, 512<<10), sp: auxSP}
+	// It goes on with the string table of the course, whose words it repeats.
+	shared := len(coreSP.list)
+	aux := &binWriter{buf: make([]byte, 0, 512<<10), sp: coreSP, next: uint32(shared)}
 
 	var auxStrElems, auxSrcElems, auxUsageElems, auxGlossElems int
 	for _, list := range lib.Sources {
@@ -506,7 +428,8 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 	for _, list := range lib.Usage {
 		auxUsageElems += len(list)
 	}
-	for _, list := range lib.Lemmas {
+	lemmas := lib.lemmaMap()
+	for _, list := range lemmas {
 		auxStrElems += len(list)
 	}
 	for _, list := range lib.Glosses {
@@ -519,7 +442,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 
 	// Store only extra search suffix (e.g. text-search section lemmas/glosses)
 	// for cards whose SearchText extends beyond base cardSearchText(card).
-	// All ~4,400 standard cards reconstruct SearchText lazily in EnsureIndex().
+	// Every other card rebuilds it from its own fields (searchText).
 	type textExtra struct {
 		lessonIdx uint32
 		cardIdx   uint32
@@ -530,14 +453,12 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 		for ci := range l.Cards {
 			c := &l.Cards[ci]
 			if l.Module == "texts" {
-				base := lib.buildCardSearchText(c)
-				if strings.HasPrefix(c.SearchText, base) {
-					if suf := c.SearchText[len(base):]; suf != "" {
-						extras = append(extras, textExtra{uint32(li), uint32(ci), suf})
-					}
-				} else if c.SearchText != "" {
-					// Fallback marker: leading \x00 means replace full SearchText
-					extras = append(extras, textExtra{uint32(li), uint32(ci), "\x00" + c.SearchText})
+				base, full := lib.buildCardSearchText(c), lib.searchText(c)
+				if suf, ok := strings.CutPrefix(full, base); !ok {
+					// Fallback marker: leading \x00 means replace the whole text
+					extras = append(extras, textExtra{uint32(li), uint32(ci), "\x00" + full})
+				} else if suf != "" {
+					extras = append(extras, textExtra{uint32(li), uint32(ci), suf})
 				}
 			}
 		}
@@ -568,11 +489,11 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(u.Partner)
 		}
 	}
-	lemmaKeys := sortedMapKeys(lib.Lemmas)
+	lemmaKeys := sortedMapKeys(lemmas)
 	aux.uvarint(uint64(len(lemmaKeys)))
 	for _, k := range lemmaKeys {
 		aux.str(k)
-		aux.strs(lib.Lemmas[k])
+		aux.strs(lemmas[k])
 	}
 	glossKeys := sortedMapKeys(lib.Glosses)
 	aux.uvarint(uint64(len(glossKeys)))
@@ -585,15 +506,7 @@ func (lib *Library) EncodeBinary() ([]byte, error) {
 			aux.str(g.Zh)
 		}
 	}
-	auxBytes := packRawBlock(auxSP, aux.buf)
-
-	out := make([]byte, 0, len(binaryMagic)+1+4+len(coreBytes)+len(auxBytes))
-	out = append(out, binaryMagic...)
-	out = append(out, binaryVersion)
-	out = binary.LittleEndian.AppendUint32(out, uint32(len(coreBytes)))
-	out = append(out, coreBytes...)
-	out = append(out, auxBytes...)
-	return out, nil
+	return packRawBlock(coreSP, shared, aux.buf)
 }
 
 func sortedMapKeys[V any](m map[string]V) []string {
@@ -611,6 +524,7 @@ type binReader struct {
 	b        []byte
 	pos      int
 	strs     []string
+	next     uint64
 	strArena []string
 	srcArena []Source
 	phrArena []Phrase
@@ -619,7 +533,8 @@ type binReader struct {
 	err      error
 }
 
-func openRawBlock(raw []byte) (*binReader, error) {
+// openRawBlock reads the string table of a block, which follows the strings before it.
+func openRawBlock(raw []byte, before []string) (*binReader, error) {
 	r := &binReader{b: raw}
 	nStrs := int(r.uvarint())
 	totalStrBytes := int(r.uvarint())
@@ -632,9 +547,10 @@ func openRawBlock(raw []byte) (*binReader, error) {
 	if totalStrBytes > 0 {
 		pool = unsafe.String(unsafe.SliceData(poolBytes), totalStrBytes)
 	}
-	strs := make([]string, nStrs)
+	strs := make([]string, len(before)+nStrs)
+	copy(strs, before)
 	off := 0
-	for i := 0; i < nStrs; i++ {
+	for i := len(before); i < len(strs); i++ {
 		l := int(r.uvarint())
 		if r.err != nil || off+l > totalStrBytes {
 			return nil, errors.New("corrupt string lengths in library.yaka")
@@ -643,6 +559,7 @@ func openRawBlock(raw []byte) (*binReader, error) {
 		off += l
 	}
 	r.strs = strs
+	r.next = max(1, uint64(len(before)))
 	return r, nil
 }
 
@@ -695,10 +612,17 @@ func (r *binReader) byte() byte {
 
 func (r *binReader) str() string {
 	id := r.uvarint()
-	if r.err != nil || id >= uint64(len(r.strs)) {
-		if r.err == nil {
-			r.err = fmt.Errorf("string id %d out of range", id)
-		}
+	if r.err != nil {
+		return ""
+	}
+	if id == 0 {
+		id = r.next
+		r.next++
+	} else {
+		id--
+	}
+	if id >= uint64(len(r.strs)) {
+		r.err = fmt.Errorf("string id %d out of range", id)
 		return ""
 	}
 	return r.strs[id]
@@ -841,7 +765,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 			lib, err = nil, fmt.Errorf("corrupt library.yaka: %v", rec)
 		}
 	}()
-	hdrLen := len(binaryMagic) + 1 + 4
+	const hdrLen = headerSize
 	if len(data) < hdrLen || string(data[:len(binaryMagic)]) != binaryMagic {
 		return nil, errors.New("invalid library.yaka header")
 	}
@@ -855,7 +779,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	coreBytes := data[hdrLen : hdrLen+coreLen]
 	auxBytes := data[hdrLen+coreLen:]
 
-	r, err := openRawBlock(coreBytes)
+	r, err := openRawBlock(coreBytes, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -900,8 +824,9 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	lib = &Library{
 		ByPath:      make(map[string]*Lesson, 160),
 		PassageByID: make(map[string]string, 256),
-		auxRaw:      auxBytes,
+		lazy:        &lazy{aux: auxBytes, strs: r.strs},
 	}
+	lib.lazy.later.Store(len(auxBytes) == 0)
 
 	for i := 0; i < len(lib.Books); i++ {
 		lib.Books[i].Title = r.str()
@@ -1030,134 +955,9 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 	return lib, nil
 }
 
-// EnsureIndex lazily decodes Block 1 and builds the in-memory trigram search
-// index once on first search, lookup, or custom-deck edit.
-func (lib *Library) EnsureIndex() {
-	if len(lib.auxRaw) == 0 {
-		return
-	}
-	lib.auxOnce.Do(func() {
-		defer func() {
-			if recover() != nil {
-				lib.auxRaw = nil
-			}
-		}()
-		r, err := openRawBlock(lib.auxRaw)
-		if err != nil {
-			return
-		}
-		al := len(lib.auxRaw)
-		nStrElems := int(r.uvarint())
-		nSrcElems := int(r.uvarint())
-		nUsageElems := int(r.uvarint())
-		nGlossElems := int(r.uvarint())
-		if r.err != nil || nStrElems < 0 || nStrElems > al || nSrcElems < 0 || nSrcElems > al/8 ||
-			nUsageElems < 0 || nUsageElems > al/4 || nGlossElems < 0 || nGlossElems > al/2 {
-			return
-		}
+func isRussianWordRune(r rune) bool { return isCyrillic(r) || r == '\u0301' || r == '-' }
 
-		r.strArena = make([]string, nStrElems)
-		r.srcArena = make([]Source, nSrcElems)
-		usageArena := make([]Usage, nUsageElems)
-		glossArena := make([]Gloss, nGlossElems)
-
-		nExtras := int(r.uvarint())
-		type textExtra struct {
-			li, ci int
-			suf    string
-		}
-		if nExtras < 0 || nExtras > al/2 {
-			return
-		}
-		extras := make([]textExtra, nExtras)
-		for i := 0; i < nExtras; i++ {
-			extras[i] = textExtra{
-				li:  int(r.uvarint()),
-				ci:  int(r.uvarint()),
-				suf: r.str(),
-			}
-		}
-
-		nSrc := int(r.uvarint())
-		lib.Sources = make(map[string][]Source, nSrc)
-		for i := 0; i < nSrc; i++ {
-			k := r.str()
-			lib.Sources[k] = r.sourcesSlice()
-		}
-
-		nUsage := int(r.uvarint())
-		lib.Usage = make(map[string][]Usage, nUsage)
-		for i := 0; i < nUsage; i++ {
-			k := r.str()
-			m := int(r.uvarint())
-			list := usageArena[:m:m]
-			usageArena = usageArena[m:]
-			for j := range list {
-				list[j] = Usage{
-					Lemma:   r.str(),
-					Pos:     r.str(),
-					Zh:      r.str(),
-					Aspect:  r.str(),
-					Partner: r.str(),
-				}
-			}
-			lib.Usage[k] = list
-		}
-
-		nLem := int(r.uvarint())
-		lib.Lemmas = make(map[string][]string, nLem)
-		for i := 0; i < nLem; i++ {
-			k := r.str()
-			lib.Lemmas[k] = r.strsSlice()
-		}
-
-		nGl := int(r.uvarint())
-		lib.Glosses = make(map[string][]Gloss, nGl)
-		for i := 0; i < nGl; i++ {
-			k := r.str()
-			m := int(r.uvarint())
-			list := glossArena[:m:m]
-			glossArena = glossArena[m:]
-			for j := range list {
-				list[j] = Gloss{Ru: r.str(), Zh: r.str()}
-			}
-			lib.Glosses[k] = list
-		}
-		if r.err == nil {
-			for _, l := range lib.Lessons {
-				for j := range l.Cards {
-					c := &l.Cards[j]
-					c.SearchText = lib.buildCardSearchText(c)
-				}
-			}
-			for _, ex := range extras {
-				if ex.li >= 0 && ex.li < len(lib.Lessons) && ex.ci >= 0 && ex.ci < len(lib.Lessons[ex.li].Cards) {
-					c := &lib.Lessons[ex.li].Cards[ex.ci]
-					if strings.HasPrefix(ex.suf, "\x00") {
-						c.SearchText = ex.suf[1:]
-					} else {
-						c.SearchText += ex.suf
-					}
-				}
-			}
-			lib.buildDerived()
-		}
-		lib.auxRaw = nil
-	})
-}
-
-// UsageOf returns dictionary usage entries for a normalized word, loading aux lazily.
-func (lib *Library) UsageOf(word string) []Usage {
-	lib.EnsureIndex()
-	return lib.Usage[word]
-}
-
-// isRussianWordRune matches the same character class as RussianWord without regex.
-func isRussianWordRune(r rune) bool {
-	return (r >= 'А' && r <= 'я') || r == 'Ё' || r == 'ё' || r == '\u0301' || r == '-'
-}
-
-// russianWords extracts Russian tokens from s without regexp overhead.
+// russianWords extracts Russian tokens from s.
 func russianWords(s string, dst []string) []string {
 	dst = dst[:0]
 	start := -1

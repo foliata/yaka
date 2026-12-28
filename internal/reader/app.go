@@ -15,7 +15,9 @@ import (
 
 type App struct {
 	library *study.Library
+	warmed  *study.Library
 	router  *ui.Router
+	assets  fs.FS
 	logo    *ui.Bitmap
 	covers  [3]*ui.Bitmap
 	history
@@ -69,28 +71,11 @@ type App struct {
 
 func New(lib *study.Library, assets fs.FS) (*App, error) {
 	a := &App{library: lib, opened: map[int]bool{}, word: -1, seed: rand.Uint64()}
-	font, err := fs.ReadFile(assets, "data/fonts/literata-cyrillic.ttf")
-	if err != nil {
+	a.assets = assets
+	if err := a.registerFont(); err != nil {
 		return nil, err
 	}
-	if err = ui.RegisterFont(font, russian); err != nil {
-		return nil, err
-	}
-	image := func(name string) (*ui.Bitmap, error) {
-		b, err := fs.ReadFile(assets, "web/public/icons/"+name)
-		if err != nil {
-			return nil, err
-		}
-		return ui.DecodeBitmap(b)
-	}
-	if a.logo, err = image("icon-192.png"); err != nil {
-		return nil, err
-	}
-	for i, name := range []string{"birches", "neva", "moscow"} {
-		if a.covers[i], err = image("scenes/" + name + ".webp"); err != nil {
-			return nil, err
-		}
-	}
+	a.picture("logo.webp", &a.logo)
 	a.base = lib
 	a.profiles = defaultProfiles()
 	a.history.defaults()
@@ -105,13 +90,16 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 	a.resume()
 	a.practice.init(a)
 	a.platform = device()
-	a.router = ui.NewRouter(a.initialRoute())
+	route := a.initialRoute()
+	a.resumeEarly()
+	a.router = ui.NewRouter(route)
+	a.previousRoute = a.router.Path() // a sheet asked for on the first screen stays open
 	a.router.Transition = ui.TransitionNone
-	a.brand.assets = assets
 	return a, nil
 }
 
 func (a *App) View(c *ui.Context) {
+	tidyUp()
 	c.SetTheme(theme)
 	if a.Window != nil && c.Shortcut(0, ui.KeyF11) {
 		a.Window.ToggleFullScreen()
@@ -228,7 +216,7 @@ func (a *App) topBar(c *ui.Context, title, sheet string, search bool) {
 	}
 	bar.AlignItems(ui.Center).Children(func() {
 		if title == "Yaka" {
-			ui.Box(c).Size(actionHeight, actionHeight).Center().Children(func() { ui.Image(c, a.logo).Size(32, 32) })
+			ui.Box(c).Size(actionHeight, actionHeight).Center().Children(func() { image(c, a.logo).Size(32, 32) })
 		} else if iconButton(c, "返回", iconArrowLeft, false) || a.key(c, ui.KeyEscape) {
 			a.back()
 		}
@@ -307,7 +295,18 @@ func fullTitle(l *study.Lesson) string {
 	return l.Title
 }
 
+// image leaves a quiet plate where a picture is still on its way.
+func image(c *ui.Context, picture *ui.Bitmap) ui.Element {
+	if picture == nil {
+		return ui.Box(c).Background(fill)
+	}
+	return ui.Image(c, picture)
+}
+
 func (a *App) home(c *ui.Context) {
+	for i, name := range []string{"birches", "neva", "moscow"} {
+		a.picture("scenes/"+name+".webp", &a.covers[i])
+	}
 	a.header(c, "Yaka")
 	width, _ := c.Size()
 	w := min(width, contentWidth) - 2*pageInset
@@ -318,7 +317,7 @@ func (a *App) home(c *ui.Context) {
 			if l.Book > 0 {
 				a.bookID = l.Book
 				h := min(w*0.75, 380)
-				ui.Image(c, a.covers[l.Book-1]).FillWidth().Height(h).Fit(ui.Cover).Radius(panelRadius)
+				image(c, a.covers[l.Book-1]).FillWidth().Height(h).Fit(ui.Cover).Radius(panelRadius)
 			}
 			ui.Column(c).AlignItems(ui.Center).Gap(8).Padding(8, 0, 20).Children(func() {
 				ui.Text(c, fullTitle(l)).FontSize(titleSize).Bold().TextAlign(ui.Center)
@@ -336,7 +335,7 @@ func (a *App) home(c *ui.Context) {
 			for i := 2; i >= 0; i-- {
 				title := a.library.Books[i].Title
 				if ui.ButtonBase(c.Key(title)).Label(title).Column().AlignItems(ui.Start).Grow(1).Width(0).Gap(12).Children(func() {
-					ui.Image(c, a.covers[i]).FillWidth().Height((w - 24) / 4).Fit(ui.Cover).Radius(16)
+					image(c, a.covers[i]).FillWidth().Height((w - 24) / 4).Fit(ui.Cover).Radius(16)
 					ui.Text(c, title).FontSize(mutedSize).FontWeight(500)
 				}).Clicked() {
 					a.router.Push(fmt.Sprintf("/book/%d", i+1))
@@ -376,6 +375,8 @@ func (a *App) enter(id int, module string, replace bool) {
 	}
 }
 
+var moduleSamples = map[string]string{"words": "сло́во", "phrases": "как дела́", "translation": "да / нет", "grammar": "кни́га, кни́ги", "texts": "чита́ть"}
+
 func (a *App) book(c *ui.Context, id int, module string) {
 	b := a.library.Books[id-1]
 	lessons := b.Lessons[module]
@@ -389,7 +390,6 @@ func (a *App) book(c *ui.Context, id int, module string) {
 			a.lessonRows(c, lessons, nil)
 			return
 		}
-		samples := map[string]string{"words": "сло́во", "phrases": "как дела́", "translation": "да / нет", "grammar": "кни́га, кни́ги", "texts": "чита́ть"}
 		for _, key := range study.Modules {
 			if len(b.Lessons[key]) == 0 {
 				continue
@@ -397,7 +397,7 @@ func (a *App) book(c *ui.Context, id int, module string) {
 			label := study.Names[key]
 			if ui.ButtonBase(c.Key(key)).Label(label).Height(88).Children(func() {
 				ui.Text(c, label).FontSize(22).FontWeight(600).Grow(1)
-				stressed(c, samples[key]).FontSize(22).TextColor(theme.TextMuted)
+				stressed(c, moduleSamples[key]).FontSize(22).TextColor(theme.TextMuted)
 			}).Clicked() {
 				a.enter(id, key, false)
 			}

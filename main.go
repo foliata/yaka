@@ -1,7 +1,6 @@
 package main
 
 import (
-	"embed"
 	"io/fs"
 	"log"
 
@@ -10,10 +9,6 @@ import (
 	"github.com/foliata/yaka/internal/reader"
 	"github.com/foliata/yaka/internal/study"
 )
-
-//go:embed data/library.yaka web/public/icons/film/table-*.webp
-//go:embed web/public/icons/icon-192.png web/public/icons/scenes/*.webp data/fonts/literata-cyrillic.ttf
-var assets embed.FS
 
 func main() {
 	data, err := fs.Sub(assets, "data")
@@ -24,13 +19,16 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	reader.Breathe()
 	mygo.App.WhenReady(func() {
+		reader.Breathe()
 		app, err := reader.New(library, assets)
 		if err != nil {
 			log.Fatal(err)
 		}
 		app.Film = film
 		app.Window = mygo.NewWindow(mygo.WindowOptions{Title: "Yaka", Width: 980, Height: 760, Content: ui.View(app.View)})
+		app.Settle()
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)

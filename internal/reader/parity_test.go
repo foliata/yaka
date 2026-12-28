@@ -86,12 +86,12 @@ func TestScopeSearchAndJump(t *testing.T) {
 	if a.current.Index != 0 || a.Progress[l.Cards[0].ID].Grade != 1 {
 		t.Fatal("rating must keep the card", a.current, a.Progress)
 	}
-	want(t, view, pos(1,l), "дли́нные")
+	want(t, view, pos(1, l), "дли́нные")
 	click("下一页", "显示答案", "轻松")
 	if a.current.Index != 1 || a.Progress[l.Cards[1].ID].Grade != 4 {
 		t.Fatal("rating must keep the next card", a.current, a.Progress)
 	}
-	want(t, view, pos(2,l))
+	want(t, view, pos(2, l))
 	click("更多", "待复习", "关闭")
 	want(t, view, "1 / 1", "дли́нные")
 	click("更多", "未学习", "关闭")
@@ -117,6 +117,7 @@ func TestScopeSearchAndJump(t *testing.T) {
 	view.Key(0, ui.KeyEnter)
 	want(t, view, pos(12, l))
 	click("更多")
+	a.seed = 1 // some seeds put this card last, where no page turns
 	click("随机")
 	click("关闭")
 	first := slices.Clone(a.order(l))
@@ -163,7 +164,7 @@ func TestRatingStaysOnCard(t *testing.T) {
 	if a.current != (position{l.Path, 0}) || a.Progress[id].Grade != 1 || a.Progress[id].Seen != 1 || a.Progress[id].Due == 0 {
 		t.Fatal("a button grade must stay and write progress", a.current, a.Progress[id])
 	}
-	want(t, view, pos(1,l), "长发", "撤销")
+	want(t, view, pos(1, l), "长发", "撤销")
 	// The keyboard grades follow the same path and stay on the card too.
 	view.Key(0, ui.Key2)
 	if a.current.Index != 0 || a.Progress[id].Grade != 2 || a.Progress[id].Seen != 2 {
@@ -183,7 +184,7 @@ func TestRatingStaysOnCard(t *testing.T) {
 	if _, ok := a.Progress[id]; ok || a.current.Index != 0 {
 		t.Fatal("cancelling a phrase mark must stay on the card", a.current, a.Progress)
 	}
-	want(t, view, pos(1,l))
+	want(t, view, pos(1, l))
 	click("下一页")
 	if a.current.Index != 1 || view.HasText("撤销") {
 		t.Fatal("manual next must move on and drop undo", a.current, view.Texts())
@@ -372,7 +373,17 @@ func TestTextSearchShowsSentence(t *testing.T) {
 	a.search.query = "волосы"
 	a.router.Push("/search")
 	view.Frame()
+	a.library.EnsureIndex()
+	view.Advance(2 * typingRest)
 	want(t, view, "— А волосы какие?")
+	// Another letter leaves these results up until the learner pauses.
+	a.search.query = "работа"
+	view.Frame()
+	want(t, view, "— А волосы какие?")
+	view.Advance(2 * typingRest)
+	if view.HasText("— А волосы какие?") {
+		t.Fatal("the results did not follow the query")
+	}
 }
 
 func TestWordCollocations(t *testing.T) {

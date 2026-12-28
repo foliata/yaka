@@ -7,32 +7,47 @@
 <title>Yaka · 大学俄语</title>
 <link rel="icon" href="favicon.svg">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preload" href="fonts/literata-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
 <style>
-html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,sans-serif}
-#loading {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;text-align:center;padding:24px}
-#loading small {color:#7a6e5d;font-size:13px;line-height:1.5;min-height:1.5em}
-#update {position:fixed;z-index:9;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;border-radius:12px;background:#302926;color:#fff;font-size:14px;white-space:nowrap}
-#update[hidden] {display:none}
-#update button {height:44px;padding:0 12px;border:0;background:none;color:inherit;font:inherit}
-#update button:first-of-type {font-weight:600}
-</style>
+{{.CSS}}</style>
 </head>
 <body>
 <div id="mygo"></div>
-<div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><small id="loadingDetail" aria-live="polite"></small><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="first" hidden></div>
+<div id="loading" role="status"><img src="icons/logo.webp" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><small></small><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="wait" role="status" hidden><span></span><button hidden onclick="location.reload()">重新加载</button></div>
 <div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
-<script src="wasm_exec.js?v={{.}}"></script>
 <script>
-if ('serviceWorker' in navigator && !window.Capacitor) {
-  const known = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('./sw.js');
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (known) document.getElementById('update').hidden = false;
-  }, {once: true});
-}
+{{.Script}}</script>
+<script>
+const offline = 'serviceWorker' in navigator && !window.Capacitor;
+const known = offline && !!navigator.serviceWorker.controller;
+if (offline) navigator.serviceWorker.addEventListener('controllerchange', () => {
+  if (known) document.getElementById('update').hidden = false;
+}, {once: true});
 addEventListener('beforeinstallprompt', event => { event.preventDefault(); window.yakaInstall = event; });
 addEventListener('appinstalled', () => { window.yakaInstall = null; });
+window.yakaKeep = path => { if (!window.Capacitor) yakaFirst.keep(path); };
 window.yakaFetch = address => fetch(address, {cache: 'no-store'}).then(res => res.ok ? res.text() : '');
+// The browser decodes the app's pictures (internal/reader/storage_js.go).
+window.yakaPictures = {
+  ready: {},
+  first() { return ['logo.webp', ...(yakaFirst.home() ? ['scenes/moscow.webp', 'scenes/neva.webp', 'scenes/birches.webp'] : [])]; },
+  async load(name, keep) {
+    try {
+      const picture = new Image();
+      picture.src = 'icons/' + name;
+      await picture.decode();
+      const canvas = Object.assign(document.createElement('canvas'), {width: picture.naturalWidth, height: picture.naturalHeight});
+      const pen = canvas.getContext('2d', {willReadFrequently: true});
+      pen.drawImage(picture, 0, 0);
+      const data = pen.getImageData(0, 0, canvas.width, canvas.height);
+      canvas.width = 0; // gives its memory back now
+      if (keep) this.ready[name] = data;
+      return data;
+    } catch { return null; }
+  },
+};
 window.yakaPrint = html => {
   const frame = document.createElement('iframe');
   frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
@@ -40,87 +55,98 @@ window.yakaPrint = html => {
   frame.onload = () => { frame.contentWindow.onafterprint = () => frame.remove(); frame.contentWindow.print(); };
   document.body.append(frame);
 };
+let saved, rest;
+window.yakaRest = new Promise(done => { rest = done; });
+const kept = new Promise(done => { saved = done; });
 (async () => {
-  const loading = document.getElementById('loading');
-  const status = loading.querySelector('span');
-  const detail = document.getElementById('loadingDetail');
-  const retry = loading.querySelector('button');
-  const version = '{{.}}';
-  const scope = new URL('./', location.href).href;
-  const wasmURL = new URL('yaka.wasm?v=' + version, scope).href;
-  const cacheName = 'yaka-mygo-' + scope + '-' + version;
-  let timer = 0;
-  let cache = null;
-  async function readBytes(response, onProgress) {
-    if (!response.body || !response.body.getReader) {
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      onProgress(bytes.length);
-      return bytes;
-    }
-    const reader = response.body.getReader();
-    const chunks = [];
-    let total = 0;
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      chunks.push(value);
-      total += value.length;
-      onProgress(total);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
-    return bytes;
-  }
-  try {
-    const go = new Go();
-    let response = null;
-    if (!window.Capacitor && 'caches' in window) {
-      try {
-        cache = await caches.open(cacheName);
-        const cached = await cache.match(wasmURL);
-        if (cached) {
-          status.textContent = '正在读取已缓存的课本…';
-          response = cached;
-        }
-      } catch {}
-    }
-    if (!response) {
-      status.textContent = '正在下载课本…';
-      response = await fetch(wasmURL);
-      if (!response.ok) throw new Error(response.statusText);
-    }
-    const started = performance.now();
-    let last = started;
-    let received = 0;
-    timer = setInterval(() => {
-      const seconds = Math.max(1, Math.round((performance.now() - started) / 1000));
-      detail.textContent = `已下载 ${Math.round(received / 1024)} KB · 已等待 ${seconds} 秒`;
-      if (performance.now() - last > 8000) {
-        detail.textContent = `网络较慢，仍在下载… 已下载 ${Math.round(received / 1024)} KB · 可点「重新加载」重试`;
-        retry.hidden = false;
+  const loading = document.getElementById('loading'), pill = document.getElementById('wait');
+  const size = {{.Size}}, megabytes = n => (n / 1048576).toFixed(1);
+  let have = 0, moved = performance.now();
+  // What the learner waits for is told on the page, or in a pill over the first screen
+  // once they ask for something it does not have.
+  const say = (text, detail, again) => {
+    loading.querySelector('span').textContent = text;
+    loading.querySelector('small').textContent = detail;
+    loading.querySelector('button').hidden = !again;
+    pill.querySelector('span').textContent = text + (detail && ' ' + detail);
+    pill.querySelector('button').hidden = !again;
+    pill.hidden = !loading.hidden || !yakaFirst.waiting() && !again;
+  };
+  const progress = setInterval(() => {
+    if (!have) return yakaFirst.waiting() && say('正在打开课本…', '');
+    const slow = performance.now() - moved > 8000;
+    if (have >= size * .99) say('正在启动…', '');
+    else say(slow ? '网络较慢，仍在下载课本…' : '正在下载课本…', `${megabytes(have)} / ${megabytes(size)} MB`, slow);
+  }, 300);
+  // The small files are as patient as the program (yakaFile): a connection that drops while
+  // the page opens must not leave the learner waiting.
+  const patient = async start => {
+    for (let n = 1;; n++) {
+      try { return await start(); } catch (error) {
+        if (n >= 6 || error.last) throw error;
+        await new Promise(next => setTimeout(next, 500 * 2 ** n));
       }
-    }, 500);
-    const bytes = await readBytes(response, n => { received = n; last = performance.now(); });
-    clearInterval(timer); timer = 0;
-    detail.textContent = '';
-    if (cache) {
-      try {
-        await cache.put(wasmURL, new Response(bytes, {headers: {'Content-Type': 'application/wasm'}}));
-      } catch {}
     }
-    status.textContent = '正在启动…';
-    const result = await WebAssembly.instantiate(bytes.buffer, go.importObject);
-    const running = go.run(result.instance);
-    if (document.querySelector('#mygo canvas')) loading.remove();
+  };
+  try {
+    // A slow connection carries the first card before the program behind it.
+    const turn = known ? null : Promise.race([yakaFirst.painted, new Promise(done => setTimeout(done, 3000))]);
+    const compiled = patient(() => new Promise((done, fail) => {
+      const worker = new Worker('program.js?v={{.Rev}}');
+      let given = false;
+      worker.onerror = () => { if (!given) worker.terminate(); fail(new Error('program.js')); };
+      worker.onmessage = ({data}) => {
+        if (data.program) { given = true; done(data.program); }
+        if (data.error) fail(Object.assign(new Error(data.error), {last: true})); // it has tried enough
+        if (data.have) { have = data.have; moved = performance.now(); }
+        if (data.rest && rest) { rest(new Uint8Array(data.rest)); rest = null; }
+        if (data.saved) { worker.terminate(); saved(); }
+      };
+      Promise.resolve(turn).then(() => worker.postMessage({rev: '{{.Rev}}', size}));
+    }));
+    compiled.catch(() => {});
+    // Private windows in Safari drop a cache nobody holds, and the worker leaves early.
+    if (offline) caches.open('yaka-mygo-' + new URL('./', location.href).href + '-{{.Rev}}').then(cache => { window.yakaHeld = cache; }).catch(() => {});
+    await turn;
+    const runtime = patient(() => new Promise((done, fail) => {
+      const script = document.createElement('script');
+      script.src = 'wasm_exec.js?v={{.Rev}}';
+      script.onload = done;
+      script.onerror = () => { script.remove(); fail(new Error('wasm_exec.js')); };
+      document.head.append(script);
+    }));
+    await runtime;
+    await Promise.all([document.fonts.load('16px "Literata RU"', 'я'), ...yakaPictures.first().map(name => yakaPictures.load(name, true))]).catch(() => {});
+    const go = new Go();
+    go.importObject.yaka = yakaPen(go);
+    go.env = {GOGC: '500'}; // nothing is collected before the page rests (tidyUp)
+    const instance = await WebAssembly.instantiate(await compiled, go.importObject);
+    // Let the tap just made show before the program takes the page over.
+    await new Promise(done => document.hidden ? done() : requestAnimationFrame(() => setTimeout(done)));
+    clearInterval(progress);
+    // The program calls this as it reads what the first screen noted (resumeEarly), and
+    // opens its window right after. Until then the first screen goes on answering.
+    window.yakaClose = () => {
+      yakaFirst.close();
+      pill.remove();
+      setTimeout(() => {
+        if (!document.querySelector('#mygo canvas')) return;
+        const swap = () => { loading.remove(); yakaFirst.remove(); };
+        document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
+      });
+    };
+    const running = go.run(instance);
+    // Registered once the course is in, or the worker would fetch it a second time alongside.
+    if (offline) kept.then(() => {
+      navigator.serviceWorker.register('./sw.js');
+      navigator.serviceWorker.ready.then(() => yakaFirst.keepLast());
+    });
     await running;
-    return;
   } catch (error) { console.error(error); }
-  if (timer) clearInterval(timer);
-  status.textContent = '课本未能加载，请检查网络。';
-  detail.textContent = '';
-  retry.hidden = false;
-  document.body.append(loading);
+  clearInterval(progress);
+  // The first screen goes on working; what came of the download is kept.
+  if (!yakaFirst.live()) { loading.hidden = false; yakaFirst.remove(); document.body.append(loading); }
+  say('课本未能加载，请检查网络。', '', true);
 })();
 </script>
 </body></html>
