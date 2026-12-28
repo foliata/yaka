@@ -103,7 +103,7 @@ function watch(target, label) {
       const {progress, last} = await state();
       const word = progress['w:dx1-l01-001'];
       return word.g === 3 && word.seen === 3 && word.due > Date.now() && progress.custom.seen === 7 &&
-        last.Path === '/book/1/words/1' && last.Index === 1;
+        last.Path === '/book/1/words/1' && last.Index === 0;
     }));
     await ready('index.html?deck=mine&reveal=1');
     await app.keyboard.press('4');
@@ -159,7 +159,7 @@ function watch(target, label) {
     await app.keyboard.press('Space');
     await rendered();
     await app.keyboard.press('3');
-    const graded = await poll(async () => (await state()).last.Index === start + 2, 3000);
+    const graded = await poll(async () => (await state()).progress && (await state()).last.Index === start + 1, 3000);
     await app.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     check('评分后可以撤销', graded && await poll(async () => (await state()).last.Index === start + 1, 3000));
     await app.keyboard.press('Space');

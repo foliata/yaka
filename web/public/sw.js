@@ -4,7 +4,7 @@ const version = '{{.}}';
 const cacheName = prefix + version;
 const assets = ['', 'manifest.webmanifest', 'favicon.svg', 'favicon.ico',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable.png',
-  'wasm_exec.js?v=' + version, 'yaka.wasm?v=' + version];
+  'wasm_exec.js?v=' + version];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -26,12 +26,17 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || !request.url.startsWith(scope)) return;
   const url = new URL(request.url);
   url.hash = '';
+  const relative = request.url.slice(scope.length);
   const file = url.href.slice(scope.length).split('?')[0];
   const navigation = request.mode === 'navigate' && (file === '' || file === 'study' || file.endsWith('.html'));
-  if (!navigation && !assets.includes(request.url.slice(scope.length))) return;
+  const wasm = relative === 'yaka.wasm?v=' + version;
+  if (!navigation && !assets.includes(relative) && !wasm) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
     const hit = await cache.match(navigation ? scope : request);
-    return hit || fetch(request);
+    if (hit) return hit;
+    const response = await fetch(request);
+    if (wasm && response.ok) await cache.put(request, response.clone());
+    return response;
   })());
 });

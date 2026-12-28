@@ -9,7 +9,8 @@
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,sans-serif}
-#loading {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px}
+#loading {position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;text-align:center;padding:24px}
+#loading small {color:#7a6e5d;font-size:13px;line-height:1.5;min-height:1.5em}
 #update {position:fixed;z-index:9;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;border-radius:12px;background:#302926;color:#fff;font-size:14px;white-space:nowrap}
 #update[hidden] {display:none}
 #update button {height:44px;padding:0 12px;border:0;background:none;color:inherit;font:inherit}
@@ -18,7 +19,7 @@ html,body,#mygo {height:100%;margin:0;background:#f6f4f1;font-family:system-ui,s
 </head>
 <body>
 <div id="mygo"></div>
-<div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="loading" role="status"><img src="icons/icon-192.png" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><small id="loadingDetail" aria-live="polite"></small><button hidden onclick="location.reload()">重新加载</button></div>
 <div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
 <script src="wasm_exec.js?v={{.}}"></script>
 <script>
@@ -41,29 +42,84 @@ window.yakaPrint = html => {
 };
 (async () => {
   const loading = document.getElementById('loading');
+  const status = loading.querySelector('span');
+  const detail = document.getElementById('loadingDetail');
+  const retry = loading.querySelector('button');
+  const version = '{{.}}';
+  const scope = new URL('./', location.href).href;
+  const wasmURL = new URL('yaka.wasm?v=' + version, scope).href;
+  const cacheName = 'yaka-mygo-' + scope + '-' + version;
+  let timer = 0;
+  let cache = null;
+  async function readBytes(response, onProgress) {
+    if (!response.body || !response.body.getReader) {
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      onProgress(bytes.length);
+      return bytes;
+    }
+    const reader = response.body.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+      onProgress(total);
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+    return bytes;
+  }
   try {
     const go = new Go();
-    const url = 'yaka.wasm?v={{.}}';
-    let result;
-    if (WebAssembly.instantiateStreaming) {
+    let response = null;
+    if (!window.Capacitor && 'caches' in window) {
       try {
-        result = await WebAssembly.instantiateStreaming(fetch(url), go.importObject);
-      } catch {
-        const res = await fetch(url);
-        if (!res.ok) throw new Error(res.statusText);
-        result = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
-      }
-    } else {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(res.statusText);
-      result = await WebAssembly.instantiate(await res.arrayBuffer(), go.importObject);
+        cache = await caches.open(cacheName);
+        const cached = await cache.match(wasmURL);
+        if (cached) {
+          status.textContent = '正在读取已缓存的课本…';
+          response = cached;
+        }
+      } catch {}
     }
+    if (!response) {
+      status.textContent = '正在下载课本…';
+      response = await fetch(wasmURL);
+      if (!response.ok) throw new Error(response.statusText);
+    }
+    const started = performance.now();
+    let last = started;
+    let received = 0;
+    timer = setInterval(() => {
+      const seconds = Math.max(1, Math.round((performance.now() - started) / 1000));
+      detail.textContent = `已下载 ${Math.round(received / 1024)} KB · 已等待 ${seconds} 秒`;
+      if (performance.now() - last > 8000) {
+        detail.textContent = `网络较慢，仍在下载… 已下载 ${Math.round(received / 1024)} KB · 可点「重新加载」重试`;
+        retry.hidden = false;
+      }
+    }, 500);
+    const bytes = await readBytes(response, n => { received = n; last = performance.now(); });
+    clearInterval(timer); timer = 0;
+    detail.textContent = '';
+    if (cache) {
+      try {
+        await cache.put(wasmURL, new Response(bytes, {headers: {'Content-Type': 'application/wasm'}}));
+      } catch {}
+    }
+    status.textContent = '正在启动…';
+    const result = await WebAssembly.instantiate(bytes.buffer, go.importObject);
     const running = go.run(result.instance);
     if (document.querySelector('#mygo canvas')) loading.remove();
     await running;
+    return;
   } catch (error) { console.error(error); }
-  loading.querySelector('span').textContent = '课本未能加载，请检查网络。';
-  loading.querySelector('button').hidden = false;
+  if (timer) clearInterval(timer);
+  status.textContent = '课本未能加载，请检查网络。';
+  detail.textContent = '';
+  retry.hidden = false;
   document.body.append(loading);
 })();
 </script>
