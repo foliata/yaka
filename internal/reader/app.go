@@ -51,6 +51,7 @@ type App struct {
 	orderKey               string
 	orderCache             []int
 	undo                   *undoGrade
+	stayed                 bool
 	elapsed                time.Duration
 	speaking               string
 	latest                 string

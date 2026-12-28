@@ -82,12 +82,26 @@ func TestScopeSearchAndJump(t *testing.T) {
 	l := a.library.ByPath["/book/3/phrases/1"]
 	a.start(l, 0)
 	view.Frame()
-	click("显示答案", "忘了", "显示答案", "轻松")
+	click("显示答案", "忘了")
+	if a.current.Index != 0 || a.Progress[l.Cards[0].ID].Grade != 1 {
+		t.Fatal("rating must keep the card", a.current, a.Progress)
+	}
+	want(t, view, pos(1,l), "дли́нные")
+	click("下一页", "显示答案", "轻松")
+	if a.current.Index != 1 || a.Progress[l.Cards[1].ID].Grade != 4 {
+		t.Fatal("rating must keep the next card", a.current, a.Progress)
+	}
+	want(t, view, pos(2,l))
 	click("更多", "待复习", "关闭")
 	want(t, view, "1 / 1", "дли́нные")
 	click("更多", "未学习", "关闭")
 	want(t, view, fmt.Sprintf("1 / %d", len(l.Cards)-2))
 	click("显示答案", "记得")
+	if a.current.Index != 2 || a.Progress[l.Cards[2].ID].Grade != 3 {
+		t.Fatal("rating must keep a new card too", a.current, a.Progress)
+	}
+	want(t, view, fmt.Sprintf("1 / %d", len(l.Cards)-2))
+	click("下一页")
 	want(t, view, fmt.Sprintf("1 / %d", len(l.Cards)-3))
 	click("更多", "本课全部")
 	a.filter = "глаза"
@@ -136,6 +150,86 @@ func TestUndoAndDirections(t *testing.T) {
 	a.start(a.library.ByPath["/book/3/phrases/2"], 0)
 	if a.mode(a.library.ByPath["/book/3/phrases/2"]) != flipped {
 		t.Fatal("the direction must follow to the next lesson")
+	}
+}
+
+func TestRatingStaysOnCard(t *testing.T) {
+	a, view, click := desk(t, 390, 844)
+	l := a.library.ByPath["/book/3/phrases/1"]
+	a.start(l, 0)
+	view.Frame()
+	id := l.Cards[0].ID
+	click("显示答案", "忘了")
+	if a.current != (position{l.Path, 0}) || a.Progress[id].Grade != 1 || a.Progress[id].Seen != 1 || a.Progress[id].Due == 0 {
+		t.Fatal("a button grade must stay and write progress", a.current, a.Progress[id])
+	}
+	want(t, view, pos(1,l), "长发", "撤销")
+	// The keyboard grades follow the same path and stay on the card too.
+	view.Key(0, ui.Key2)
+	if a.current.Index != 0 || a.Progress[id].Grade != 2 || a.Progress[id].Seen != 2 {
+		t.Fatal("keyboard grade must stay on the card", a.current, a.Progress[id])
+	}
+	click("撤销")
+	if a.current.Index != 0 || a.Progress[id].Grade != 1 || a.Progress[id].Seen != 1 {
+		t.Fatal("undo must restore the previous grade in place", a.current, a.Progress[id])
+	}
+	// M / R are shortcuts for the same two grades.
+	view.Key(0, ui.KeyM)
+	if a.current.Index != 0 || a.Progress[id].Grade != 3 {
+		t.Fatal("shortcut grade must stay on the card", a.current, a.Progress[id])
+	}
+	// Clicking the same phrase grade again cancels the mark without moving.
+	click("记得")
+	if _, ok := a.Progress[id]; ok || a.current.Index != 0 {
+		t.Fatal("cancelling a phrase mark must stay on the card", a.current, a.Progress)
+	}
+	want(t, view, pos(1,l))
+	click("下一页")
+	if a.current.Index != 1 || view.HasText("撤销") {
+		t.Fatal("manual next must move on and drop undo", a.current, view.Texts())
+	}
+}
+
+func TestRatingStaysAcrossModules(t *testing.T) {
+	a, view, click := desk(t, 390, 844)
+	for _, module := range []string{"words", "phrases", "grammar", "translation"} {
+		l := a.library.Books[2].Lessons[module][0]
+		a.start(l, 0)
+		view.Frame()
+		click("显示答案", "模糊")
+		if a.current != (position{l.Path, 0}) || a.Progress[l.Cards[0].ID].Grade != 2 {
+			t.Fatal(module, "rating must stay on the card", a.current, a.Progress[l.Cards[0].ID])
+		}
+	}
+}
+
+func TestPracticeRatingStaysInSession(t *testing.T) {
+	a, view, click := desk(t, 390, 844)
+	l := a.library.ByPath["/book/3/phrases/1"]
+	a.run(l.Cards[:2], "学习计划", false, false)
+	view.Frame()
+	id := l.Cards[0].ID
+	click("显示答案", "忘了")
+	if a.current.Path != "/session" || a.current.Index != 0 || a.Active == nil || a.Progress[id].Grade != 1 || a.Active.Answers[id] != 1 {
+		t.Fatal("a practice grade must stay and stay in the run", a.current, a.Active, a.Progress[id])
+	}
+	want(t, view, "1 / 2", "撤销")
+	click("模糊")
+	if a.current.Index != 0 || a.Progress[id].Grade != 2 || a.Active.Answers[id] != 2 {
+		t.Fatal("regrading must update the run in place", a.current, a.Active)
+	}
+	click("撤销")
+	if a.current.Index != 0 || a.Progress[id].Grade != 1 || a.Active == nil || a.Active.Answers[id] != 1 {
+		t.Fatal("undo must restore the run in place", a.current, a.Active)
+	}
+	click("下一页", "显示答案", "轻松")
+	if a.current.Index != 1 || a.Active == nil || a.Progress[l.Cards[1].ID].Grade != 4 {
+		t.Fatal("the last practice card must stay too", a.current, a.Active)
+	}
+	want(t, view, "2 / 2", "完成")
+	click("完成")
+	if a.Active != nil {
+		t.Fatal("finishing the practice by hand must end the run")
 	}
 }
 
