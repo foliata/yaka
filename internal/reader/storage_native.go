@@ -47,6 +47,9 @@ func keepFirst(string) {}
 
 func (a *App) primeText() {}
 
+// fetchDict has nothing to fetch: the desktop apps carry the whole course.
+func fetchDict(func([]byte)) {}
+
 func (a *App) registerFont() error {
 	font, err := fs.ReadFile(a.assets, "data/fonts/literata-cyrillic.ttf")
 	if err != nil {

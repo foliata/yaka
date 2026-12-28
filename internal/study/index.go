@@ -2,6 +2,7 @@ package study
 
 import (
 	"cmp"
+	"encoding/binary"
 	"errors"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ type lazy struct {
 	aux   []byte
 	dict  sync.Once
 	hurry atomic.Bool       // someone waits for the dictionary
+	later atomic.Bool       // the dictionary comes on its own (Supply)
 	extra map[string]string // search terms of a passage beyond its own text
 	mu    sync.Mutex
 	build *indexer
@@ -49,6 +51,9 @@ func (lib *Library) Ready() bool { return lib.lazy.ready.Load() != nil }
 // WarmDict reads the dictionary in slices of a few milliseconds and rests between
 // them, so that the page keeps answering. Run it on its own goroutine.
 func (lib *Library) WarmDict() {
+	if lib.lazy.later.Load() {
+		return
+	}
 	lib.lazy.dict.Do(lib.readDict)
 }
 
@@ -85,7 +90,29 @@ func (lib *Library) step(budget time.Duration) bool {
 	return true
 }
 
+// Split cuts a packed course in two: what Load needs, and the dictionary, a fifth of the
+// whole, which a browser fetches afterwards and hands to Supply.
+func Split(raw []byte) (course, dict []byte) {
+	end := headerSize + int(binary.LittleEndian.Uint32(raw[headerSize-4:]))
+	return raw[:end:end], raw[end:]
+}
+
+// Supply hands over the dictionary of a course loaded without it. Until then words have
+// no entries, and only the same form counts as the same word.
+func (lib *Library) Supply(dict []byte) {
+	if lib.lazy.later.Load() {
+		lib.lazy.aux = dict
+		lib.lazy.later.Store(false)
+	}
+}
+
+// Whole reports whether the dictionary is here.
+func (lib *Library) Whole() bool { return !lib.lazy.later.Load() }
+
 func (lib *Library) ensureDict() {
+	if lib.lazy.later.Load() {
+		return
+	}
 	lib.lazy.hurry.Store(true)
 	lib.lazy.dict.Do(lib.readDict)
 }

@@ -14,7 +14,8 @@ const mime = {
   '.wasm': 'application/wasm', '.mp4': 'video/mp4', '.pdf': 'application/pdf', '.webmanifest': 'application/manifest+json'
 };
 
-function serve() {
+// 下载程序的请求记在 asked 里；feed 可以让它慢下来或中途停住
+function serve(asked = [], feed) {
   return new Promise(resolve => {
     const server = http.createServer((req, res) => {
       let rel;
@@ -25,8 +26,13 @@ function serve() {
       if (!file.startsWith(root + path.sep)) { res.writeHead(403); res.end(); return; }
       fs.stat(file, (err, stat) => {
         if (err || !stat.isFile()) { res.writeHead(404); res.end('not found'); return; }
-        res.writeHead(200, { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream' });
-        fs.createReadStream(file).pipe(res);
+        const from = +(req.headers.range || '').match(/^bytes=(\d+)-$/)?.[1] || 0;
+        const headers = { 'Content-Type': mime[path.extname(file)] || 'application/octet-stream', 'Content-Length': stat.size - from };
+        if (from) headers['Content-Range'] = `bytes ${from}-${stat.size - 1}/${stat.size}`;
+        res.writeHead(from ? 206 : 200, headers);
+        if (rel.endsWith('.zst')) asked.push(rel.slice(1) + ':' + from);
+        if (feed && rel === '/yaka.wasm.zst' && feed(res, file, asked)) return;
+        fs.createReadStream(file, { start: from }).pipe(res);
       });
     });
     server.listen(0, '127.0.0.1', () => resolve(server));
@@ -55,7 +61,8 @@ function watch(target, label) {
 }
 
 (async () => {
-  const server = await serve();
+  const asked = [];
+  const server = await serve(asked);
   const base = 'http://127.0.0.1:' + server.address().port + '/';
   const launchOptions = { headless: true };
   if (process.env.PW_EXECUTABLE) launchOptions.executablePath = process.env.PW_EXECUTABLE;
@@ -103,7 +110,7 @@ function watch(target, label) {
       const {progress, last} = await state();
       const word = progress['w:dx1-l01-001'];
       return word.g === 3 && word.seen === 3 && word.due > Date.now() && progress.custom.seen === 7 &&
-        last.Path === '/book/1/words/1' && last.Index === 1;
+        last.Path === '/book/1/words/1' && last.Index === 0;
     }));
     await ready('index.html?deck=mine&reveal=1');
     await app.keyboard.press('4');
@@ -159,7 +166,7 @@ function watch(target, label) {
     await app.keyboard.press('Space');
     await rendered();
     await app.keyboard.press('3');
-    const graded = await poll(async () => (await state()).last.Index === start + 2, 3000);
+    const graded = await poll(async () => (await state()).progress && (await state()).last.Index === start + 1, 3000);
     await app.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     check('评分后可以撤销', graded && await poll(async () => (await state()).last.Index === start + 1, 3000));
     await app.keyboard.press('Space');
@@ -233,18 +240,25 @@ function watch(target, label) {
     await page.click('#first [data-show]');
     check('首屏可以揭答', (await page.innerText('#first .ask')).includes('长发'));
     await page.click('#first [data-rate="3"]');
+    check('首屏评分后留在这张，档位亮着', (await page.innerText('#first .turn')).includes('1 / ') &&
+      await page.getAttribute('#first [data-rate="3"]', 'aria-pressed') === 'true');
+    await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Space');
+    await page.keyboard.press('4');
+    await page.click('#first [data-undo]');
+    check('首屏评分可以撤销', await page.getAttribute('#first [data-rate="4"]', 'aria-pressed') === 'false' && !await page.$('#first [data-undo]'));
     await page.keyboard.press('1');
     await page.click('#first [data-turn="1"]');
+    await page.click('#first [data-turn="1"]');
     await page.keyboard.press('Space');
-    check('首屏评分后到下一张', (await page.innerText('#first .turn')).includes('4 / '));
     release();
     await page.waitForFunction(() => !document.querySelector('#first'));
     const handed = await poll(() => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('yaka-study-v2')); return s?.last.Index === 3 && s; }));
     check('首屏的评分和位置由程序接手', handed && Object.values(handed.progress).map(r => r.g).sort().join() === '1,3' &&
       await page.evaluate(() => localStorage.getItem('yaka-early-v1') === null), JSON.stringify(handed && handed.progress));
     await page.keyboard.press('2');
-    check('接手后继续评分', await poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('yaka-study-v2')).last.Index === 4)));
+    check('接手后继续评分', await poll(() => page.evaluate(() => Object.values(JSON.parse(localStorage.getItem('yaka-study-v2')).progress).map(r => r.g).sort().join() === '1,2,3')));
+    await page.keyboard.press('ArrowRight');
     await page.waitForSelector('#mygo-access [aria-label="显示答案"]', { state: 'attached' });
     const spoken = () => page.evaluate(() => document.querySelector('#mygo-access').textContent);
     const before = await spoken();
@@ -261,6 +275,41 @@ function watch(target, label) {
     await own.waitForSelector('#loading');
     check('改过学习方式时等程序打开，不显示错的卡面', !await own.isVisible('#first'));
     await custom.close();
+    // 网慢时看得到进度；下到一半关掉，再打开接着下，不从头来
+    const slowly = [];
+    const slow = await serve(slowly, (res, file, log) => {
+      if (log.length > 1) return false;
+      const start = fs.readFileSync(file).subarray(0, 1 << 20);
+      let at = 0;
+      const drip = setInterval(() => {
+        if (at < start.length) res.write(start.subarray(at, at += 1 << 16)); else clearInterval(drip);
+      }, 400);
+      return true;
+    });
+    const far = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const tab = await far.newPage();
+    watch(tab, '慢网');
+    const there = 'http://127.0.0.1:' + slow.address().port + '/index.html?deck=lesson1';
+    await tab.goto(there);
+    await tab.click('#first [data-sheet="更多"]');
+    check('等程序时看得到下载进度', await poll(async () => /正在下载课本… [\d.]+ \/ [\d.]+ MB/.test(await tab.innerText('#wait')), 4000), await tab.innerText('#wait'));
+    await poll(() => tab.evaluate(async () => (await Promise.all((await caches.keys()).map(async k => (await (await caches.open(k)).keys()).length))).some(n => n >= 2)), 12000);
+    await tab.reload();
+    await tab.waitForFunction(() => !document.querySelector('#first'));
+    const resumed = +slowly[1]?.split(':')[1];
+    check('断开后接着下载', resumed >= 1 << 18, slowly.join(' '));
+    check('等程序时点的「更多」接手后打开', await poll(() => tab.evaluate(() => !!document.querySelector('#mygo-access [aria-label="关闭"]')), 5000));
+    await poll(() => tab.evaluate(() => navigator.serviceWorker.controller), 10000);
+    check('程序和词典各只下载一次', slowly.filter(x => x.startsWith('dict')).length === 1 && slowly.filter(x => x.startsWith('yaka')).length === 2, slowly.join(' '));
+    await tab.goto(there.replace('index.html?deck=lesson1', 'study#/search'));
+    await tab.waitForFunction(() => !document.querySelector('#loading') && !document.querySelector('#first'));
+    await tab.mouse.click(190, 82);
+    await tab.waitForTimeout(400);
+    await tab.keyboard.type('книгами');
+    check('词典到了以后能按变形查词', await poll(() => tab.evaluate(() => !!document.querySelector('#mygo-access [aria-label="кни́га"]')), 8000));
+    await far.close();
+    slow.closeAllConnections();
+    slow.close();
     check('浏览器运行无异常', !diagnostics.length, diagnostics.join(' | '));
     console.log(results.join('\n'));
     if (results.some(r => r.startsWith('FAIL'))) process.exitCode = 1;
@@ -269,6 +318,7 @@ function watch(target, label) {
     process.exitCode = 1;
   } finally {
     await browser.close();
+    server.closeAllConnections();
     server.close();
   }
 })();

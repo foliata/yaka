@@ -15,6 +15,7 @@ import (
 type page struct {
 	Rev, CSS, Script      string
 	Books, Version, Icons string // JavaScript literals
+	Size                  int64  // of the program, on the wire
 }
 
 // firstScreen writes the lessons the launcher shows while the program loads. They

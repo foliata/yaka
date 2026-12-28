@@ -38,11 +38,23 @@ func (a *App) Settle() {
 		a.Window.Update(a.primeText)
 		library.WarmDict()
 	})
+	if !library.Whole() {
+		fetchDict(func(raw []byte) {
+			library.Supply(raw)
+			library.WarmDict()
+			a.Window.Update(func() {
+				// Edited decks took what they could from the course before.
+				if lib, err := library.WithDecks(a.Decks, a.Deleted); err == nil && a.base == library {
+					a.library = lib
+				}
+			})
+		})
+	}
 }
 
 // warm builds the search index ahead of the first query.
 func (a *App) warm() {
-	if a.warmed != a.library {
+	if a.warmed != a.library && a.library.Whole() {
 		a.warmed = a.library
 		go a.library.Warm()
 	}
@@ -75,6 +87,9 @@ func (a *App) results(c *ui.Context, path string) {
 	key := path + strconv.Itoa(s.scope) + ":" + q
 	rest := typingRest - c.Now().Sub(s.at)
 	if s.key != key && !review && (rest > 0 || !a.library.Ready()) {
+		if !a.library.Whole() {
+			ui.Text(c, "词典还在下载，到了就能查。").TextColor(theme.TextMuted)
+		}
 		c.After(max(rest, 16*time.Millisecond))
 		if s.shown == "" || !strings.HasPrefix(s.key, path+strconv.Itoa(s.scope)+":") {
 			return

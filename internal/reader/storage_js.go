@@ -62,6 +62,19 @@ func keepFirst(path string) {
 // The launcher has loaded the font before the program starts, for the first screen.
 func (a *App) registerFont() error { return nil }
 
+// fetchDict waits for the dictionary the launcher downloads behind the program.
+func fetchDict(use func([]byte)) {
+	var done js.Func
+	done = js.FuncOf(func(_ js.Value, args []js.Value) any {
+		done.Release()
+		raw := make([]byte, args[0].Length())
+		js.CopyBytesToGo(raw, args[0])
+		go use(raw)
+		return nil
+	})
+	js.Global().Get("yakaDict").Call("then", done)
+}
+
 // primeText has the browser look up the fonts an answer is set in, which takes it a few
 // milliseconds each the first time. Each stays in memory, so only a lesson asks for them.
 func (a *App) primeText() {

@@ -29,6 +29,7 @@ func (a *App) move(l *study.Lesson, i int) {
 	a.revealed = false
 	a.reference = 0
 	a.undo = nil
+	a.stayed = false
 	a.word = -1
 	a.jumping = false
 	clear(a.opened)

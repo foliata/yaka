@@ -13,8 +13,8 @@ self.addEventListener('install', event => {
     const cache = await caches.open(cacheName);
     // Only the page itself changes under one name. For the rest the copy it just loaded will do.
     await cache.addAll(assets.map(file => new Request(new URL(file, scope), {cache: file === '' || file.endsWith('.webmanifest') ? 'reload' : 'default'})));
-    // The page has usually left the program there; reading it to the end waits for that.
-    await (await yakaProgram(version)).arrayBuffer();
+    // The page has usually left these there; reading them to the end waits for that.
+    for (const file of ['yaka.wasm', 'dict.yaka']) await (await yakaFile(file, version)).arrayBuffer();
     await self.skipWaiting();
   })());
 });

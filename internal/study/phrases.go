@@ -129,6 +129,7 @@ func (base *Library) WithDecks(decks []Deck, deleted map[string]bool) (*Library,
 		Versions:    base.Versions,
 		lazy:        &lazy{extra: base.lazy.extra},
 	}
+	lib.lazy.later.Store(!base.Whole())
 	lib.Lessons = nil
 	for i, b := range base.Books {
 		lib.Books[i].Lessons = map[string][]*Lesson{}

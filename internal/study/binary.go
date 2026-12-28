@@ -14,6 +14,7 @@ import (
 const (
 	binaryMagic   = "YAKA"
 	binaryVersion = 5
+	headerSize    = len(binaryMagic) + 1 + 4 // the length of the course comes last
 )
 
 // Sentence holds one pre-split passage sentence, its normalized text,
@@ -762,7 +763,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 			lib, err = nil, fmt.Errorf("corrupt library.yaka: %v", rec)
 		}
 	}()
-	hdrLen := len(binaryMagic) + 1 + 4
+	const hdrLen = headerSize
 	if len(data) < hdrLen || string(data[:len(binaryMagic)]) != binaryMagic {
 		return nil, errors.New("invalid library.yaka header")
 	}
@@ -823,6 +824,7 @@ func DecodeBinary(data []byte) (lib *Library, err error) {
 		PassageByID: make(map[string]string, 256),
 		lazy:        &lazy{aux: auxBytes, strs: r.strs},
 	}
+	lib.lazy.later.Store(len(auxBytes) == 0)
 
 	for i := 0; i < len(lib.Books); i++ {
 		lib.Books[i].Title = r.str()

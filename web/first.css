@@ -6,10 +6,11 @@ html,body,#mygo{height:100%;margin:0;background:var(--canvas);font-family:system
 #mygo-access+div{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #loading{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:16px}
 #loading[hidden]{display:none}
-#update{position:fixed;z-index:9;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;border-radius:12px;background:var(--text);color:var(--surface);font-size:14px;white-space:nowrap}
-#update[hidden]{display:none}
-#update button{height:44px;padding:0 12px;border:0;background:none;color:inherit;font:inherit}
-#update button:first-of-type{font-weight:600}
+#loading small{color:var(--muted);font-size:13px;min-height:1.5em;font-variant-numeric:tabular-nums}
+#update,#wait{position:fixed;z-index:9;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:4px 4px 4px 16px;border-radius:12px;background:var(--text);color:var(--surface);font-size:14px;white-space:nowrap}
+#update[hidden],#wait[hidden]{display:none}
+#update button,#wait button{height:44px;padding:0 12px;border:0;background:none;color:inherit;font:inherit}
+#update button:first-of-type,#wait button{font-weight:600}
 #first{position:fixed;inset:0;z-index:2;display:flex;flex-direction:column;background:var(--surface);color:var(--text);font-size:16px;line-height:1.2;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #first[hidden]{display:none}
 #first *{box-sizing:border-box}
@@ -68,8 +69,9 @@ html,body,#mygo{height:100%;margin:0;background:var(--canvas);font-family:system
 #first .why .src{font-size:12px}
 #first .gap{height:4px}
 #first .acts{flex:none;width:100%;max-width:592px;margin:0 auto;padding:8px 16px 24px;display:flex;flex-direction:column;gap:12px}
-#first .turn{display:flex;justify-content:center;gap:4px;height:44px;align-items:center}
+#first .turn{position:relative;display:flex;justify-content:center;gap:4px;height:44px;align-items:center}
 #first .turn button{width:44px}
+#first .turn .undo{position:absolute;right:0;width:auto;padding:0 8px;font-size:15px}
 #first .turn button:disabled{opacity:.35}
 #first .turn span{padding:0 12px;font-size:14px;color:var(--muted);font-variant-numeric:normal}
 #first .rate{display:flex;gap:8px}

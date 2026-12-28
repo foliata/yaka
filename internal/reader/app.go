@@ -53,6 +53,7 @@ type App struct {
 	orderKey               string
 	orderCache             []int
 	undo                   *undoGrade
+	stayed                 bool
 	elapsed                time.Duration
 	speaking               string
 	latest                 string
@@ -81,6 +82,7 @@ func New(lib *study.Library, assets fs.FS) (*App, error) {
 	route := a.initialRoute()
 	a.resumeEarly()
 	a.router = ui.NewRouter(route)
+	a.previousRoute = a.router.Path() // a sheet asked for on the first screen stays open
 	a.router.Transition = ui.TransitionNone
 	return a, nil
 }

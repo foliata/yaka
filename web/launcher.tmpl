@@ -14,7 +14,8 @@
 <body>
 <div id="mygo"></div>
 <div id="first" hidden></div>
-<div id="loading" role="status"><img src="icons/logo.webp" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="loading" role="status"><img src="icons/logo.webp" width="64" height="64" alt="Yaka"><span>正在打开课本…</span><small></small><button hidden onclick="location.reload()">重新加载</button></div>
+<div id="wait" role="status" hidden><span></span><button hidden onclick="location.reload()">重新加载</button></div>
 <div id="update" role="status" hidden>新版本已准备好<button onclick="location.reload()">刷新</button><button onclick="this.parentNode.hidden=true">稍后</button></div>
 <script>
 {{.Script}}</script>
@@ -53,10 +54,29 @@ window.yakaPrint = html => {
   frame.onload = () => { frame.contentWindow.onafterprint = () => frame.remove(); frame.contentWindow.print(); };
   document.body.append(frame);
 };
-let saved;
+let saved, dict;
+window.yakaDict = new Promise(done => { dict = done; });
 const kept = new Promise(done => { saved = done; });
 (async () => {
-  const loading = document.getElementById('loading');
+  const loading = document.getElementById('loading'), pill = document.getElementById('wait');
+  const size = {{.Size}}, megabytes = n => (n / 1048576).toFixed(1);
+  let have = 0, moved = performance.now();
+  // What the learner waits for is told on the page, or in a pill over the first screen
+  // once they ask for something it does not have.
+  const say = (text, detail, again) => {
+    loading.querySelector('span').textContent = text;
+    loading.querySelector('small').textContent = detail;
+    loading.querySelector('button').hidden = !again;
+    pill.querySelector('span').textContent = text + (detail && ' ' + detail);
+    pill.querySelector('button').hidden = !again;
+    pill.hidden = !loading.hidden || !yakaFirst.waiting() && !again;
+  };
+  const progress = setInterval(() => {
+    if (!have) return yakaFirst.waiting() && say('正在打开课本…', '');
+    const slow = performance.now() - moved > 8000;
+    if (have >= size * .99) say('正在启动…', '');
+    else say(slow ? '网络较慢，仍在下载课本…' : '正在下载课本…', `${megabytes(have)} / ${megabytes(size)} MB`, slow);
+  }, 300);
   try {
     const worker = new Worker('program.js?v={{.Rev}}');
     // A slow connection carries the first card before the program behind it.
@@ -73,9 +93,11 @@ const kept = new Promise(done => { saved = done; });
       worker.onmessage = ({data}) => {
         if (data.program) done(data.program);
         if (data.error) fail(new Error(data.error));
+        if (data.have) { have = data.have; moved = performance.now(); }
+        if (data.dict) dict(new Uint8Array(data.dict));
         if (data.saved) { worker.terminate(); saved(); }
       };
-      worker.postMessage('{{.Rev}}');
+      worker.postMessage({rev: '{{.Rev}}', size});
     });
     compiled.catch(() => {});
     await runtime;
@@ -85,8 +107,10 @@ const kept = new Promise(done => { saved = done; });
     const instance = await WebAssembly.instantiate(await compiled, go.importObject);
     // Let the tap just made show before the program takes the page over.
     await new Promise(done => document.hidden ? done() : requestAnimationFrame(() => setTimeout(done)));
+    clearInterval(progress);
     const running = go.run(instance);
     yakaFirst.close();
+    pill.remove();
     if (document.querySelector('#mygo canvas')) {
       const swap = () => { loading.remove(); yakaFirst.remove(); };
       document.hidden ? swap() : requestAnimationFrame(() => requestAnimationFrame(swap));
@@ -98,11 +122,10 @@ const kept = new Promise(done => { saved = done; });
     });
     await running;
   } catch (error) { console.error(error); }
-  loading.querySelector('span').textContent = '课本未能加载，请检查网络。';
-  loading.querySelector('button').hidden = false;
-  loading.hidden = false;
-  yakaFirst.remove();
-  document.body.append(loading);
+  clearInterval(progress);
+  // The first screen goes on working; what came of the download is kept.
+  if (!yakaFirst.live()) { loading.hidden = false; yakaFirst.remove(); document.body.append(loading); }
+  say('课本未能加载，请检查网络。', '', true);
 })();
 </script>
 </body></html>

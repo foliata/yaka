@@ -10,7 +10,7 @@ const yakaFirst = (() => {
   const old = !state && ['yaka-', 'ru-zh-'].some(p => { try { return Object.keys(localStorage).some(k => k.startsWith(p) && !/version|early|migrated/.test(k)); } catch { return false; } });
   const progress = {...state?.progress};
   const covers = {3: 'moscow', 2: 'neva', 1: 'birches'}, names = {words: '单词', phrases: '词组', translation: '翻译', grammar: '语法'};
-  let lesson, closed = false;
+  let lesson, closed = false, asked = false, undone;
   const note = () => { try { localStorage.setItem(KEY, JSON.stringify(early)); } catch {} };
   const esc = s => s.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
   const file = path => 'first/{{.Rev}}/' + path.slice(6).replaceAll('/', '-') + '.json';
@@ -47,7 +47,7 @@ const yakaFirst = (() => {
     const say = c.f && (!c.w || shown) ? `<button class="say" aria-label="朗读">${ICON.sound}</button>` : '';
     show('study', bar(back + '<button class="brand" data-go="/"><img src="icons/logo.webp" alt="">Yaka</button>', `<button class="title" data-sheet="选择课次"><span>${esc(innerWidth < 960 && c.t || lesson.t)}</span>${ICON.down}</button>`, tabs(path)) +
       `<div class="stage"><main class="card"><div class="bar3" style="width:${100 * (index + 1) / n}%"></div><div class="ask"><div>${say}${shown && c.w ? c.b : c.f + (shown ? '<div class="gap"></div>' + c.b : '')}</div></div>` +
-      `<div class="acts"><div class="turn"><button data-turn="-1" aria-label="上一页"${index ? '' : ' disabled'}>${ICON.back}</button><span>${index + 1} / ${n}</span><button data-turn="1" aria-label="下一页">${ICON.next}</button></div>` +
+      `<div class="acts"><div class="turn"><button data-turn="-1" aria-label="上一页"${index ? '' : ' disabled'}>${ICON.back}</button><span>${index + 1} / ${n}</span><button data-turn="1" aria-label="下一页">${ICON.next}</button>${undone ? '<button class="undo" data-undo>撤销</button>' : ''}</div>` +
       (shown ? `<div class="rate">${['忘了', '模糊', '记得', '轻松'].map((t, i) => `<button data-rate="${i + 1}" aria-pressed="${g === i + 1}">${t}<kbd>${i + 1}</kbd></button>`).join('')}</div>` : '<button class="main" data-show>显示答案</button>') +
       `</div><div class="refs${shown && path.includes('/phrases/') ? ' on' : ''}"></div></main></div>`);
   }
@@ -56,7 +56,7 @@ const yakaFirst = (() => {
     return get(path).then(l => {
       if (closed) return;
       lesson = l;
-      if (early.path !== path) { early.path = path; early.index = index ?? state?.positions?.[path]?.Index ?? 0; early.shown = !!shown; }
+      if (early.path !== path) { early.path = path; early.index = index ?? state?.positions?.[path]?.Index ?? 0; early.shown = !!shown; undone = null; }
       early.index = Math.max(0, Math.min(early.index, l.c.length - 1));
       if (state?.gaps?.[l.c[early.index].id]) throw 0;
       card();
@@ -72,18 +72,25 @@ const yakaFirst = (() => {
     if (path !== early.path) lesson = null;
     if (!open(path)) wait();
   }
-  function wait(el) { (el || box).setAttribute('aria-busy', 'true'); }
+  function wait(el) { asked = true; (el || box).setAttribute('aria-busy', 'true'); }
   function turn(by) {
     const to = early.index + by;
     if (to < 0) return;
-    if (to >= lesson.c.length) early.sheet = '本课完成'; else { early.index = to; early.shown = false; if (state?.gaps?.[lesson.c[to].id]) wait(); }
+    if (to >= lesson.c.length) early.sheet = '本课完成'; else { early.index = to; early.shown = false; undone = null; if (state?.gaps?.[lesson.c[to].id]) wait(); }
     note(); card();
   }
+  // The card stays until the learner turns it (App.rate).
   function rate(g) {
     const {path, index} = early, id = lesson.c[index].id, rec = progress[id];
     early.grades.push({p: path, i: index, g});
-    if (path.includes('/phrases/') && rec?.g === g && rec.due > Date.now()) { delete progress[id]; early.shown = true; }
-    else { progress[id] = {g, due: Date.now() + [0, 6e5, 864e5, 2592e5, 12096e5][g]}; early.shown = false; if (index + 1 < lesson.c.length) early.index++; }
+    if (path.includes('/phrases/') && rec?.g === g && rec.due > Date.now()) { delete progress[id]; early.shown = true; undone = null; }
+    else { progress[id] = {g, due: Date.now() + [0, 6e5, 864e5, 2592e5, 12096e5][g]}; undone = {id, rec}; }
+    note(); card();
+  }
+  function undo() {
+    early.grades.pop();
+    if (undone.rec) progress[undone.id] = undone.rec; else delete progress[undone.id];
+    undone = null; early.shown = true;
     note(); card();
   }
   function reveal() { early.shown = !early.shown; note(); card(); }
@@ -104,6 +111,7 @@ const yakaFirst = (() => {
     else if (d.turn) turn(+d.turn);
     else if (d.rate) rate(+d.rate);
     else if ('show' in d) reveal();
+    else if ('undo' in d) undo();
     else if (el.className === 'say') say();
   });
   const keys = e => {
@@ -145,6 +153,8 @@ const yakaFirst = (() => {
   const painted = Promise.resolve(ready).catch(() => { box.hidden = true; loading.hidden = false; });
   return {
     painted,
+    live: () => !closed && !box.hidden,
+    waiting: () => asked,
     home: () => !lesson && box.className === '' && !box.hidden,
     // From here on the app has read what was noted.
     close() { closed = true; removeEventListener('keydown', keys); },

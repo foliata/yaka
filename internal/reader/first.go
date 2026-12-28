@@ -261,9 +261,8 @@ func (a *App) resumeEarly() {
 		}
 	}
 	if l := a.library.ByPath[e.Path]; l != nil && l.Module != "texts" {
-		if undo := a.undo; a.current != (position{l.Path, e.Index}) {
+		if a.current != (position{l.Path, e.Index}) {
 			a.move(l, e.Index)
-			a.undo = undo
 		}
 		a.revealed = e.Shown
 	}

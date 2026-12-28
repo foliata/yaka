@@ -51,6 +51,16 @@ func TestBuiltSite(t *testing.T) {
 	if bytes.Contains(launcher, []byte("tango-audio.js")) {
 		t.Fatal("launcher still references removed tango-audio.js")
 	}
+	if !bytes.Contains(launcher, []byte("正在下载课本")) {
+		t.Fatal("launcher must tell how the download goes")
+	}
+	// The page downloads the program and the dictionary once; the offline worker takes both
+	// from where the page left them. tests/browser-smoke.js watches the requests.
+	for _, file := range []string{"dict.yaka.zst", "program.js", "sw.js"} {
+		if st, err := os.Stat(filepath.Join(dist, file)); err != nil || st.Size() == 0 {
+			t.Errorf("missing %s", file)
+		}
+	}
 	entries, err := os.ReadDir(dist)
 	if err != nil {
 		t.Fatal(err)

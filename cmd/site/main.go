@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"text/template"
+
+	"github.com/foliata/yaka/internal/study"
 )
 
 func main() {
@@ -32,6 +34,26 @@ func main() {
 			http.FileServer(http.Dir("dist")).ServeHTTP(w, r)
 		})))
 	}
+}
+
+// overlayFile has the go command read other files in place of those of the repository.
+func overlayFile(dir string, replace map[string]string) (string, error) {
+	full := map[string]string{}
+	for from, to := range replace {
+		var err error
+		if from, err = filepath.Abs(from); err != nil {
+			return "", err
+		}
+		if full[from], err = filepath.Abs(to); err != nil {
+			return "", err
+		}
+	}
+	b, err := json.Marshal(map[string]any{"Replace": full})
+	if err != nil {
+		return "", err
+	}
+	file := filepath.Join(dir, "overlay.json")
+	return file, os.WriteFile(file, b, 0644)
 }
 
 func build(alpha string, small bool) error {
@@ -93,8 +115,27 @@ func build(alpha string, small bool) error {
 	if err != nil {
 		return err
 	}
+	// The dictionary follows once the program runs.
+	raw, err := os.ReadFile("data/library.yaka")
+	if err != nil {
+		return err
+	}
+	course, dict := study.Split(raw)
+	courseFile, dictFile := filepath.Join(work, "library.yaka"), filepath.Join(work, "dict.yaka")
+	for file, data := range map[string][]byte{courseFile: course, dictFile: dict} {
+		if err = os.WriteFile(file, data, 0644); err != nil {
+			return err
+		}
+	}
+	if err = pack(dictFile, filepath.Join(stage, "dict.yaka.zst"), small); err != nil {
+		return err
+	}
+	overlay, err := overlayFile(work, map[string]string{"data/library.yaka": courseFile})
+	if err != nil {
+		return err
+	}
 	program := filepath.Join(work, "yaka.wasm")
-	cmd := exec.Command("go", "build", "-modfile="+modfile, "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", program, ".")
+	cmd := exec.Command("go", "build", "-modfile="+modfile, "-overlay="+overlay, "-trimpath", "-tags=mygo_noinspector", "-ldflags=-s -w", "-o", program, ".")
 	cmd.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
 	cmd.Stderr = os.Stderr
 	if err = cmd.Run(); err != nil {
@@ -129,7 +170,7 @@ func build(alpha string, small bool) error {
 		return err
 	}
 	hash := sha256.New()
-	for _, file := range []string{program, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
+	for _, file := range []string{program, dictFile, filepath.Join(stage, "program.js"), filepath.Join(stage, "wasm_exec.js"), "web/launcher.tmpl", "web/first.css", "web/first.js", "web/public/sw.js", "web/public/manifest.webmanifest"} {
 		data, err := os.ReadFile(file)
 		if err != nil {
 			return err
@@ -142,6 +183,11 @@ func build(alpha string, small bool) error {
 	if err != nil {
 		return err
 	}
+	packed, err := os.Stat(filepath.Join(stage, "yaka.wasm.zst"))
+	if err != nil {
+		return err
+	}
+	first.Size = packed.Size()
 	for _, src := range []string{"web/launcher.tmpl", "web/public/sw.js"} {
 		t, err := template.ParseFiles(src)
 		if err != nil {
