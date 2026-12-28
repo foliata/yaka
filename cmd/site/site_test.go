@@ -41,6 +41,19 @@ func TestBuiltSite(t *testing.T) {
 	if bytes.Contains(launcher, []byte("tango-audio.js")) {
 		t.Fatal("launcher still references removed tango-audio.js")
 	}
+	if !bytes.Contains(launcher, []byte("正在下载课本")) || !bytes.Contains(launcher, []byte("cache.put(wasmURL")) {
+		t.Fatal("launcher must fetch the wasm once with progress and cache it")
+	}
+	sw, err := os.ReadFile(filepath.Join(dist, "sw.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if installAt := bytes.Index(sw, []byte("self.addEventListener('install'")); installAt < 0 || bytes.Contains(sw[:installAt], []byte("yaka.wasm")) {
+		t.Fatal("service worker must not precache yaka.wasm during install")
+	}
+	if !bytes.Contains(sw, []byte("const wasm = relative === 'yaka.wasm?v=' + version")) {
+		t.Fatal("service worker must cache yaka.wasm at runtime")
+	}
 	entries, err := os.ReadDir(dist)
 	if err != nil {
 		t.Fatal(err)
