@@ -98,7 +98,11 @@ func (a *App) shown(l *study.Lesson, card study.Card) bool {
 
 func (a *App) quizzing(l *study.Lesson) bool { return l == a.session && a.quiz }
 
-func due(rec record, now int64) bool { return rec.Grade == 1 || rec.Grade > 0 && rec.Due <= now }
+// due reports whether a card is waiting for review. Both "忘了" and "模糊"
+// count as due immediately; remembered cards become due when their interval ends.
+func due(rec record, now int64) bool {
+	return rec.Grade > 0 && (rec.Grade <= 2 || rec.Due <= now)
+}
 
 // order lists the cards in play. It is worked out again only when the scope, the
 // filter or a grade changes, so turning a page never reshuffles the lesson.
@@ -175,7 +179,7 @@ func (a *App) rate(l *study.Lesson, i, g int) {
 	card := l.Cards[i]
 	old, had := a.Progress[card.ID]
 	// The same grade again takes a phrase's mark away, unless the card is up for review.
-	if l.Module == "phrases" && l != a.session && a.Prefs.Scope == scopeAll && old.Grade == g && old.Due > time.Now().UnixMilli() {
+	if l.Module == "phrases" && l != a.session && a.Prefs.Scope == scopeAll && old.Grade == g && !due(old, time.Now().UnixMilli()) {
 		h := a.history
 		h.Progress = cloneProgress(h.Progress)
 		delete(h.Progress, card.ID)

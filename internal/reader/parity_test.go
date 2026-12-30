@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/foliata/yaka/internal/study"
@@ -202,6 +203,43 @@ func TestRatingStaysAcrossModules(t *testing.T) {
 			t.Fatal(module, "rating must stay on the card", a.current, a.Progress[l.Cards[0].ID])
 		}
 	}
+}
+
+func TestForgotAndFuzzyCountAsDue(t *testing.T) {
+	now := time.Now().UnixMilli()
+	for _, tc := range []struct {
+		name string
+		rec  record
+		want bool
+	}{
+		{"unseen", record{}, false},
+		{"forgot", record{Grade: 1, Due: now + time.Hour.Milliseconds()}, true},
+		{"fuzzy", record{Grade: 2, Due: now + 10*time.Minute.Milliseconds()}, true},
+		{"remembered future", record{Grade: 3, Due: now + time.Hour.Milliseconds()}, false},
+		{"remembered due", record{Grade: 3, Due: now - 1}, true},
+		{"easy future", record{Grade: 4, Due: now + time.Hour.Milliseconds()}, false},
+	} {
+		if got := due(tc.rec, now); got != tc.want {
+			t.Errorf("%s: due = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	a, view, click := desk(t, 390, 844)
+	l := a.library.ByPath["/book/3/phrases/1"]
+	a.start(l, 0)
+	view.Frame()
+	click("显示答案", "忘了")
+	click("下一页", "显示答案", "模糊")
+	// A due phrase keeps its mark when the same grade is tapped again.
+	click("模糊")
+	if a.Progress[l.Cards[1].ID].Grade != 2 {
+		t.Fatalf("fuzzy must stay due, progress = %+v", a.Progress[l.Cards[1].ID])
+	}
+	click("更多", "待复习", "关闭")
+	if got := len(a.order(l)); got != 2 {
+		t.Fatalf("due cards = %d, want 2", got)
+	}
+	want(t, view, "2 / 2")
 }
 
 func TestPracticeRatingStaysInSession(t *testing.T) {
