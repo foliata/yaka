@@ -73,7 +73,7 @@ func (p *practiceOptions) selection(a *App) []study.Card {
 
 // toReview takes in the shaky cards as well as those that have come up again.
 func (a *App) toReview(rec record, now int64) bool {
-	return rec.Grade > 0 && (rec.Grade <= 2 || rec.Due <= now)
+	return due(rec, now)
 }
 
 func (a *App) planner(c *ui.Context, quiz bool) {
